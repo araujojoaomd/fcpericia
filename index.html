@@ -39,6 +39,22 @@ body{font-family:'DM Sans',sans-serif;background:#f0f4f8;color:var(--text);min-h
 .nav-btn{display:flex;align-items:center;gap:10px;padding:12px 20px;border:none;background:none;color:var(--faint);cursor:pointer;font-size:12px;font-family:inherit;text-align:left;width:100%;border-left:3px solid transparent;transition:all .15s}
 .nav-btn:hover{color:#cbd5e1;background:rgba(255,255,255,.04)}
 .nav-btn.active{background:var(--blue);color:#fff;border-left-color:var(--blue-l);font-weight:700}
+.nav-sec{padding:16px 20px 6px;font-size:9px;font-weight:700;color:var(--navy3);text-transform:uppercase;letter-spacing:.08em;border-top:1px solid var(--navy2);margin-top:8px}
+.nav-btn.sub{padding-left:26px}
+.ps-steps{display:flex;gap:8px;flex-wrap:wrap;margin:4px 0 16px}
+.ps-step{flex:1;min-width:150px;display:flex;gap:10px;align-items:center;padding:11px 13px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--white);cursor:pointer;font-family:inherit;text-align:left}
+.ps-step:hover{border-color:var(--blue-l)}
+.ps-step.on{border-color:var(--blue);background:#eff6ff}
+.ps-step-n{width:26px;height:26px;border-radius:50%;background:var(--gray3);color:var(--muted);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.ps-step.on .ps-step-n{background:var(--blue);color:#fff}
+.ps-step-t{font-size:12.5px;font-weight:700;color:var(--text)}
+.ps-step-s{font-size:10.5px;color:var(--muted)}
+.ps-pasta{border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:12px}
+.ps-pasta-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+.ps-pasta-t{font-weight:700;font-size:13px;flex:1}
+.ps-file{display:flex;gap:10px;align-items:center;padding:6px 4px;border-top:1px solid var(--gray3);font-size:12px}
+.ps-file a{color:var(--blue);text-decoration:none;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ps-vazio{font-size:11.5px;color:var(--faint);padding:4px 0}
 .sidebar-footer{margin-top:auto;padding:14px 16px;border-top:1px solid var(--navy2);display:flex;flex-direction:column;gap:7px}
 .btn-reload{width:100%;background:var(--navy2);color:var(--blue-l);border:1px solid var(--navy3);border-radius:8px;padding:7px 0;font-size:11px;font-weight:700;cursor:pointer;font-family:inherit}
 .btn-reload:disabled{opacity:.5;cursor:not-allowed}
@@ -280,8 +296,10 @@ tbody tr:nth-child(even){background:#fafafa}
     <button class="nav-btn" data-tab="alvaras" onclick="switchTab('alvaras')"><span>₿</span> Honorários</button>
     <button class="nav-btn" data-tab="relatorios" onclick="switchTab('relatorios')"><span>▤</span> Relatórios</button>
     <button class="nav-btn" data-tab="config" onclick="switchTab('config')"><span>⚙</span> Tabelas de Cadastro</button>
-    <button class="nav-btn" data-tab="modelos" onclick="switchTab('modelos');mlCarregarPastaModelos()"><span>❏</span> Modelos de Documentos</button>
-    <button class="nav-btn" data-tab="motor" onclick="abrirMotor()"><span>∑</span> Calculadora do PASEP</button>
+    <div class="nav-sec">Processos PASEP</div>
+    <button class="nav-btn sub" data-tab="pasep" onclick="abrirPasep()"><span>①</span> Etapas do processo</button>
+    <button class="nav-btn sub" data-tab="motor" onclick="abrirMotor()"><span>∑</span> Calculadora do PASEP</button>
+    <button class="nav-btn sub" data-tab="modelos" onclick="switchTab('modelos');mlCarregarPastaModelos()"><span>❏</span> Modelos de Documentos</button>
     <div class="sidebar-footer">
       <button class="btn-reload" id="btnReload" onclick="carregarDados()">↺ Recarregar</button>
       <button class="btn-logout" onclick="fazerLogout()">Sair da conta</button>
@@ -317,11 +335,44 @@ tbody tr:nth-child(even){background:#fafafa}
               <div style="font-size:11.5px;color:var(--muted)" id="motor-cur-num">—</div>
             </div>
             <div style="flex:1"></div>
+            <button class="act-btn act-gray" onclick="abrirPasep(motorNum,'calculo')">← Etapas do processo</button>
             <button class="act-btn act-gray" onclick="motorSalvarAgora()">💾 Salvar no processo</button>
             <button class="act-btn act-gray" onclick="abrirPastaProcesso(motorNum)">📎 Pasta</button>
             <button class="primary-btn btn-blue" onclick="motorTrocarCaso()">Abrir outro caso</button>
           </div>
           <iframe id="motor-frame" title="Calculadora do PASEP" style="width:100%;height:calc(100vh - 150px);border:1px solid var(--gray3);border-radius:10px;background:#fff"></iframe>
+        </div>
+      </div>
+
+      <div id="tab-pasep" class="tab-content" style="display:none">
+        <!-- Estado 1: lista de processos PASEP -->
+        <div id="pasep-busca">
+          <div class="topbar">
+            <div><div class="page-title">Processos PASEP</div><p class="page-sub" style="margin:2px 0 0">Escolha um processo para seguir as etapas: 1 Pré-análise, 2 Digitação, 3 Cálculo PASEP e 4 Modelos de documento.</p></div>
+          </div>
+          <div class="card">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+              <input class="filter-input" id="pasep-q" placeholder="Buscar número, autor, réu..." oninput="pasepRenderBusca()" style="flex:1;min-width:220px">
+              <span id="pasep-count" style="font-size:11.5px;color:var(--muted)"></span>
+            </div>
+            <div id="pasep-scope" style="font-size:11px;color:var(--muted);margin:2px 0 12px"></div>
+            <div id="pasep-reslist" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto"></div>
+          </div>
+        </div>
+        <!-- Estado 2: processo aberto, etapas -->
+        <div id="pasep-caso" style="display:none">
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--white);border:1px solid var(--gray3);border-radius:12px;padding:12px 15px;box-shadow:0 2px 12px rgba(0,0,0,.05);margin-bottom:14px">
+            <div>
+              <div style="font-size:10px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.06em">Processo PASEP</div>
+              <div style="font-weight:700;font-size:14px" id="pasep-cur-autor">—</div>
+              <div style="font-size:11.5px;color:var(--muted)" id="pasep-cur-num">—</div>
+            </div>
+            <div style="flex:1"></div>
+            <button class="act-btn act-gray" onclick="abrirPastaProcesso(pasepNum)">📎 Pasta</button>
+            <button class="primary-btn btn-blue" onclick="abrirPasep('')">Abrir outro processo</button>
+          </div>
+          <div class="ps-steps" id="pasep-steps"></div>
+          <div class="card" id="pasep-etapa"></div>
         </div>
       </div>
 
@@ -1261,7 +1312,7 @@ async function carregarDados(){
 function aplicarFiltroGlobal(){perfilAtual=document.getElementById('perfilSelect').value;renderTudo();}
 function processosFiltradosPorPerfil(){return perfilAtual?processos.filter(p=>p.perito_assistente===perfilAtual):processos;}
 function switchTab(tab){document.querySelectorAll('.tab-content').forEach(el=>el.style.display='none');document.querySelectorAll('.nav-btn').forEach(el=>el.classList.remove('active'));document.getElementById('tab-'+tab).style.display='block';document.querySelector(`[data-tab="${tab}"]`).classList.add('active');}
-function renderTudo(){renderDashboard();renderTarefas();renderProcessos();renderMovimentacoes();renderAlvaras();renderConfig();popularFiltros();popularPerfilSelect();popularRelFiltro();renderRelatorios();renderAndamentoTJSE();motorRenderBusca();}
+function renderTudo(){renderDashboard();renderTarefas();renderProcessos();renderMovimentacoes();renderAlvaras();renderConfig();popularFiltros();popularPerfilSelect();popularRelFiltro();renderRelatorios();renderAndamentoTJSE();motorRenderBusca();pasepRenderBusca();}
 // ─── ANDAMENTO TJSE (leitura do Monitor) ──────────────────────────────────────
 function tjseParseData(s){
   s=String(s||'').trim();if(!s)return 0;
@@ -1489,14 +1540,13 @@ const SUBPASTA_CALC='Calculadora PASEP';
 let motorNum='';
 function motorProcsBusca(){
   const q=(document.getElementById('motor-q')||{value:''}).value.toLowerCase().trim();
-  return processosFiltradosPorPerfil()
-    .filter(p=>!/cancel/i.test(p.etapa_atual||''))
+  return processosPasep()
     .filter(p=>!q||[p.num,p.autor,p.reu,p.assunto].join(' ').toLowerCase().includes(q))
     .slice().sort((a,b)=>String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
 }
 function motorRenderBusca(){
   const box=document.getElementById('motor-reslist');if(!box)return;
-  const total=processosFiltradosPorPerfil().filter(p=>!/cancel/i.test(p.etapa_atual||'')).length;
+  const total=processosPasep().length;
   const lista=motorProcsBusca();
   const sc=document.getElementById('motor-scope');
   if(sc)sc.innerHTML=perfilAtual?('Mostrando os processos de <b style="color:var(--blue)">'+perfilAtual+'</b>. Troque o Perfil na barra lateral para ver outros.'):'Perfil <b style="color:var(--blue)">Coordenador Geral</b>: todos os processos.';
@@ -1609,7 +1659,7 @@ window.addEventListener('message',async ev=>{
       if(!autora.length&&!reu.length)throw new Error('nenhum lançamento classificado para diligenciar');
       const reuNome=(p.reu&&String(p.reu).trim())||'BANCO DO BRASIL';
       const proc=await driveAcharOuCriarSubpasta(p);
-      const sub=await driveSubpastaCalc(proc,true);
+      const sub=await driveAcharOuCriarPasta(PASEP_SUB.dilig,proc);
       const arquivo=_sane(`Diligência - ${p.num} - ${p.autor||''}`)+'.docx';
       const resp=await diligenciaPost({acao:'gerar_diligencia',pastaId:sub,subpasta:'',arquivo,
         enderecamento:montarEnderecamentoDilig(p),processo:p.num,autoraNome:p.autor||'',reuNome,
@@ -1664,6 +1714,176 @@ window.addEventListener('message',async ev=>{
     toast('Calculadora do PASEP: '+e.message,'error');
   }
 });
+
+// ─── PROCESSOS PASEP (seção própria: etapas por processo) ─────────────────────
+// Processo PASEP = Assunto "PASEP". As etapas leem e gravam nas subpastas padronizadas
+// da pasta do processo (Drive > ANEXOS DO SISTEMA > "TRIBUNAL - num - AUTOR").
+// A conclusão das etapas não é gravada (decisão de 11/12/2026).
+const PASEP_SUB={autos:'00 Autos',pre:'01 Pré-análise',dilig:'02 Diligência',dig:'03 Digitação'};
+const PASEP_ETAPAS=[
+  {k:'preanalise',n:1,t:'Pré-análise',s:'Autos, diagnóstico e diligência',pastas:[
+    {sub:PASEP_SUB.autos,desc:'Autos baixados do sistema do Tribunal (PDF).',envio:true},
+    {sub:PASEP_SUB.pre,desc:'Pré-análise do caso: teses, necessidade de diligência e o que deve ser digitado.',envio:true},
+    {sub:PASEP_SUB.dilig,desc:'Pedidos de diligência e documentos recebidos. A diligência gerada pela Calculadora também é salva aqui.',envio:true}]},
+  {k:'digitacao',n:2,t:'Digitação',s:'Microfichas e extratos',pastas:[
+    {sub:PASEP_SUB.dig,desc:'Arquivos de digitação das microfichas e dos extratos.',envio:true}]},
+  {k:'calculo',n:3,t:'Cálculo PASEP',s:'Calculadora do PASEP',pastas:[
+    {sub:SUBPASTA_CALC,desc:'Caso salvo pela Calculadora e apêndices baixados. Somente leitura aqui: os arquivos são gravados pela própria Calculadora.',envio:false}]},
+  {k:'modelos',n:4,t:'Modelos de documento',s:'Laudo, quesitos e peças',pastas:[
+    {sub:'',desc:'Peças finais na raiz da pasta do processo (laudo, apêndices, quesitos, petições). Para anexar uma peça final, use “+ Anexo” na tela de Processos.',envio:false}]}
+];
+let pasepNum='',pasepEtapa='preanalise',pasepReq=0;
+const pasepCache={}; // num -> {proc, subs:{nome:id}, arquivos:{nome:[...]}}
+
+function ehPasep(p){return String(p.assunto||'').trim().toUpperCase()==='PASEP';}
+function processosPasep(){return processosFiltradosPorPerfil().filter(p=>ehPasep(p)&&!/cancel/i.test(p.etapa_atual||''));}
+function pasepAttr(s){return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;');}
+
+async function driveAcharOuCriarPasta(nome,parent){
+  const id=await driveBuscarSubpasta(nome,parent);if(id)return id;
+  const r=await fetch('https://www.googleapis.com/drive/v3/files?fields=id&supportsAllDrives=true',{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({name:nome,mimeType:'application/vnd.google-apps.folder',parents:[parent]})});
+  if(!r.ok)handleApiError(r.status);
+  return (await r.json()).id;
+}
+async function driveListarPasta(parent){
+  const out=[];let tok='';
+  do{
+    const q=encodeURIComponent(`'${parent}' in parents and trashed=false`);
+    const r=await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=nextPageToken,files(id,name,mimeType,modifiedTime,webViewLink)&orderBy=name&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true${tok?'&pageToken='+tok:''}`,{headers:{Authorization:`Bearer ${accessToken}`}});
+    if(!r.ok)handleApiError(r.status);
+    const d=await r.json();out.push(...(d.files||[]));tok=d.nextPageToken||'';
+  }while(tok);
+  return out;
+}
+
+function pasepRenderBusca(){
+  const box=document.getElementById('pasep-reslist');if(!box)return;
+  const q=(document.getElementById('pasep-q')||{value:''}).value.toLowerCase().trim();
+  const todos=processosPasep();
+  const lista=todos.filter(p=>!q||[p.num,p.autor,p.reu].join(' ').toLowerCase().includes(q))
+    .slice().sort((a,b)=>String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
+  const sc=document.getElementById('pasep-scope');
+  if(sc)sc.innerHTML=(perfilAtual?('Processos PASEP de <b style="color:var(--blue)">'+mlEsc(perfilAtual)+'</b>. Troque o Perfil na barra lateral para ver outros.'):'Perfil <b style="color:var(--blue)">Coordenador Geral</b>: todos os processos PASEP.')+' Entram os processos com Assunto “PASEP”, exceto os cancelados.';
+  const ct=document.getElementById('pasep-count');if(ct)ct.textContent=lista.length+' de '+todos.length;
+  if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo PASEP encontrado.</div>';return;}
+  box.innerHTML=lista.map(p=>`<button type="button" onclick="abrirPasep('${pasepAttr(p.num)}')" style="display:flex;gap:12px;align-items:center;padding:12px 14px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);cursor:pointer;text-align:left;font-family:inherit;width:100%" onmouseover="this.style.borderColor='var(--blue-l)';this.style.background='#fff'" onmouseout="this.style.borderColor='var(--gray3)';this.style.background='var(--gray)'">
+      <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13.5px;color:var(--text);display:block">${mlEsc(p.autor||'(sem autor)')}</span>
+      <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)} · ${mlEsc(p.etapa_atual||'—')}${p.perito_assistente?' · '+mlEsc(p.perito_assistente):''}</span></span>
+      <span style="font-size:12px;font-weight:700;color:var(--blue);flex-shrink:0">Abrir →</span></button>`).join('');
+}
+
+function abrirPasep(num,etapa){
+  switchTab('pasep');
+  const busca=document.getElementById('pasep-busca'),caso=document.getElementById('pasep-caso');
+  if(num===undefined){ // clique no menu: mantém o processo aberto, ou mostra a lista
+    if(pasepNum){busca.style.display='none';caso.style.display='block';return;}
+    num='';
+  }
+  if(!num){pasepNum='';caso.style.display='none';busca.style.display='block';pasepRenderBusca();return;}
+  const p=processos.find(x=>x.num===num);
+  if(!p){toast('Processo não encontrado.','warn');return;}
+  if(pasepNum!==num)delete pasepCache[num];
+  pasepNum=num;if(etapa)pasepEtapa=etapa;
+  document.getElementById('pasep-cur-autor').textContent=p.autor||'(sem autor)';
+  document.getElementById('pasep-cur-num').textContent=(p.tribunal?p.tribunal+' · ':'')+num+(ehPasep(p)?'':' · atenção: Assunto não é PASEP');
+  busca.style.display='none';caso.style.display='block';
+  pasepRenderEtapa();
+}
+function pasepIrEtapa(k){pasepEtapa=k;pasepRenderEtapa();}
+
+function pasepRenderSteps(){
+  document.getElementById('pasep-steps').innerHTML=PASEP_ETAPAS.map(e=>`<button type="button" class="ps-step${e.k===pasepEtapa?' on':''}" onclick="pasepIrEtapa('${e.k}')">
+    <span class="ps-step-n">${e.n}</span><span><span class="ps-step-t" style="display:block">${e.t}</span><span class="ps-step-s">${e.s}</span></span></button>`).join('');
+}
+
+async function pasepCarregarPastas(num,force){
+  const p=processos.find(x=>x.num===num);if(!p)throw new Error('processo não encontrado');
+  if(pasepCache[num]&&!force)return pasepCache[num];
+  const c={proc:null,subs:{},arquivos:{}};
+  c.proc=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+  if(c.proc){
+    const itens=await driveListarPasta(c.proc);
+    c.arquivos['']=itens.filter(f=>f.mimeType!=='application/vnd.google-apps.folder');
+    itens.filter(f=>f.mimeType==='application/vnd.google-apps.folder').forEach(f=>{if(!(f.name in c.subs))c.subs[f.name]=f.id;});
+  }
+  pasepCache[num]=c;return c;
+}
+async function pasepArquivosDe(c,sub){
+  if(sub==='')return c.arquivos['']||[];
+  if(!c.subs[sub])return null; // subpasta ainda não existe
+  if(!c.arquivos[sub])c.arquivos[sub]=(await driveListarPasta(c.subs[sub])).filter(f=>f.mimeType!=='application/vnd.google-apps.folder');
+  return c.arquivos[sub];
+}
+
+function pasepFmtData(iso){if(!iso)return '';const d=new Date(iso);return isNaN(d)?'':d.toLocaleDateString('pt-BR')+' '+d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});}
+function pasepBlocoPasta(pa,arqs,c,idx){
+  const titulo=pa.sub||'Raiz da pasta do processo';
+  const pastaId=pa.sub?c.subs[pa.sub]:c.proc;
+  const link=pastaId?`<a class="act-btn act-gray" style="text-decoration:none" href="https://drive.google.com/drive/folders/${pastaId}" target="_blank" rel="noopener">Abrir no Drive</a>`:'';
+  const envio=pa.envio?`<label class="act-btn act-blue" style="cursor:pointer">⬆ Enviar arquivos<input type="file" multiple style="display:none" onchange="pasepEnviar(${idx},this)"></label>`:'';
+  let corpo;
+  if(arqs===null)corpo=`<div class="ps-vazio">A subpasta ainda não existe no Drive.${pa.envio?' Ela será criada no primeiro envio.':''}</div>`;
+  else if(!arqs.length)corpo='<div class="ps-vazio">Nenhum arquivo.</div>';
+  else corpo=arqs.map(f=>`<div class="ps-file"><span>📄</span><a href="${f.webViewLink||('https://drive.google.com/file/d/'+f.id+'/view')}" target="_blank" rel="noopener" title="${mlAttr(f.name)}">${mlEsc(f.name)}</a><span style="color:var(--faint);font-size:11px;flex-shrink:0">${pasepFmtData(f.modifiedTime)}</span></div>`).join('');
+  return `<div class="ps-pasta"><div class="ps-pasta-h"><span class="ps-pasta-t">📁 ${mlEsc(titulo)}</span>${link}${envio}</div>
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:6px">${pa.desc}</div>${corpo}</div>`;
+}
+
+function pasepAcoesEtapa(e,num){
+  const n=pasepAttr(num);
+  if(e.k==='calculo')return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><button class="primary-btn btn-blue" onclick="pasepAbrirCalculadora('${n}')">∑ Abrir na Calculadora do PASEP</button></div>`;
+  if(e.k==='modelos')return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+    <button class="primary-btn btn-blue" onclick="pasepAbrirModelos('pasep')">Simulador do modelo de laudo</button>
+    <button class="act-btn act-gray" onclick="pasepAbrirModelos('todos')">Modelos de Laudos</button>
+    <button class="act-btn act-gray" onclick="pasepAbrirModelos('outros')">Outros modelos</button>
+    <button class="act-btn act-purple" style="background:var(--purple-l);color:var(--purple)" onclick="abrirModalPeticao('${n}')">📄 Gerar Documentos</button></div>`;
+  return '';
+}
+function pasepAbrirCalculadora(num){if(motorNum===num)abrirMotor();else abrirMotor(num);}
+function pasepAbrirModelos(sec){switchTab('modelos');mlCarregarPastaModelos();mdTab(sec);}
+
+async function pasepRenderEtapa(force){
+  pasepRenderSteps();
+  const box=document.getElementById('pasep-etapa');
+  const e=PASEP_ETAPAS.find(x=>x.k===pasepEtapa)||PASEP_ETAPAS[0];
+  const num=pasepNum,req=++pasepReq;
+  const topo=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div style="font-family:'Playfair Display',serif;font-size:17px;font-weight:800;flex:1">${e.n} · ${e.t}</div><button class="act-btn act-gray" onclick="pasepRenderEtapa(true)">🔄 Atualizar</button></div>`+pasepAcoesEtapa(e,num);
+  if(!DRIVE_ANEXOS_FOLDER_ID){box.innerHTML=topo+'<div class="ps-vazio">Pasta do Drive não configurada (DRIVE_ANEXOS_FOLDER_ID).</div>';return;}
+  box.innerHTML=topo+'<div class="ps-vazio">⏳ Lendo a pasta do processo no Drive…</div>';
+  try{
+    const c=await pasepCarregarPastas(num,force);
+    if(req!==pasepReq)return;
+    if(!c.proc){
+      box.innerHTML=topo+`<div class="ps-vazio" style="margin-bottom:10px">A pasta do processo ainda não existe no Drive (procurei por “${mlEsc(nomeSubpasta(processos.find(x=>x.num===num)||{}))}”).${e.pastas.some(pa=>pa.envio)?' Ela será criada no primeiro envio.':''}</div>`+
+        e.pastas.map((pa,i)=>pa.envio?pasepBlocoPasta(pa,null,c,i):'').join('');
+      return;
+    }
+    const listas=[];for(const pa of e.pastas)listas.push(await pasepArquivosDe(c,pa.sub));
+    if(req!==pasepReq)return;
+    box.innerHTML=topo+e.pastas.map((pa,i)=>pasepBlocoPasta(pa,listas[i],c,i)).join('');
+  }catch(err){if(req===pasepReq)box.innerHTML=topo+`<div class="ps-vazio" style="color:var(--red)">Não foi possível ler a pasta: ${mlEsc(err.message)}</div>`;}
+}
+
+async function pasepEnviar(idx,input){
+  const files=[...(input.files||[])];input.value='';if(!files.length)return;
+  const e=PASEP_ETAPAS.find(x=>x.k===pasepEtapa);const pa=e&&e.pastas[idx];if(!pa||!pa.envio)return;
+  const num=pasepNum,p=processos.find(x=>x.num===num);if(!p)return;
+  const c=pasepCache[num]||{};const exist=new Set(((c.arquivos||{})[pa.sub]||[]).map(f=>f.name));
+  const nomes=files.map(f=>_sane(f.name));
+  const repetidos=nomes.filter(n=>exist.has(n));
+  const enviar=async()=>{
+    toast(`⏳ Enviando ${files.length} arquivo(s) para “${pa.sub}”…`);
+    try{
+      const proc=await driveAcharOuCriarSubpasta(p);
+      const sub=await driveAcharOuCriarPasta(pa.sub,proc);
+      for(let i=0;i<files.length;i++)await driveUpload(files[i],nomes[i],sub);
+      toast(`✅ ${files.length} arquivo(s) enviado(s) para “${pa.sub}”.`);
+    }catch(err){toast('❌ '+err.message,'error');}
+    if(pasepNum===num)pasepRenderEtapa(true);
+  };
+  if(repetidos.length)abrirConfirm(`Já existe(m) em “${pa.sub}” arquivo(s) com o mesmo nome: ${repetidos.join(', ')}. O Drive manterá os dois. Enviar assim mesmo?`,enviar);
+  else enviar();
+}
 
 // ─── GERAR PETIÇÃO (Apps Script + modelos Google Docs) ────────────────────────
 function estadoDeTribunal(trib){
