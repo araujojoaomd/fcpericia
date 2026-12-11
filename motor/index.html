@@ -723,7 +723,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
 
   /* valor efetivo da linha em cada camada */
   function valBanco(r) { return r.origem === "incluida" ? 0 : +r.val || 0; }
-  function valAjustado(r) { return r.zerado ? 0 : (r.origem === "incluida" ? 0 : (r.valRec !== undefined && r.valRec !== null ? +r.valRec || 0 : +r.val || 0)); }
+  function valAjustado(r) { return r.zerado ? 0 : (r.origem === "incluida" ? 0 : (+r.val || 0) + (+r.ajRec || 0)); }
   function valSaques(r) { return r.saqueDesc ? 0 : valAjustado(r); }
 
   function regraCasa(g, c, a, prev) {
@@ -859,7 +859,7 @@ https://github.com/nodeca/pako/blob/main/LICENSE
       var b = p.banco.i, m = p.marco, f = m.fator, br = L[b];
       if (br.data === m.data) return;                       /* o banco converteu na data legal */
       var nota = function (r, mult) { r.valOrig = r.valOrig === undefined ? +r.val : r.valOrig; r.val = mult ? +r.val * f : +r.val / f;
-        if (r.valRec !== undefined && r.valRec !== null) r.valRec = mult ? +r.valRec * f : +r.valRec / f;
+        if (r.ajRec !== undefined && r.ajRec !== null) r.ajRec = mult ? +r.ajRec * f : +r.ajRec / f;
         r.reexp = (r.reexp ? r.reexp + "; " : "") + (mult ? "× " : "÷ ") + f.toLocaleString("pt-BR") + " (conversão em " + br2(m.data) + ")"; };
       if (m.data > br.data) {                               /* banco antecipou: lançamentos depois da linha do banco e antes da data legal voltam à moeda antiga */
         for (var i = b + 1; i < L.length && L[i].data < m.data; i++) if ((+L[i].val || 0) !== 0) nota(L[i], true);
@@ -1308,18 +1308,23 @@ function vDig(v){
     fantasmas.filter(function(f){return f.pos===i;}).forEach(linhaFantasma);
     faixas.filter(function(f){return f.pos===i;}).forEach(linhaLegal);
     var m=S.moe[i],b=S.base[i],ps=porLinha[r.id]||[],bloq=ps.some(function(p){return p.bloqueia;});
-    var acoes=el("td",{},[]);
-    if(r.origem!=="incluida")acoes.append(el("button",{type:"button",class:"small",text:"Editar",title:"Corrigir a digitação desta linha (data, código, descrição, valor…)",onclick:function(){pedirEditar(r);}}));
+    var temAj=(r.ajRec!==undefined&&r.ajRec!==null&&+r.ajRec!==0);
+    var editCel=el("td",{class:"c"},[r.origem!=="incluida"?el("button",{type:"button",class:"small",text:"Editar",title:"Corrigir a digitação desta linha (data, código, descrição, valor, ajuste manual…)",onclick:function(){pedirEditar(r);}}):null]);
+    var acoes=el("td",{class:"c"},[]);
     if(r.origem==="incluida")acoes.append(el("button",{type:"button",class:"small",text:"Excluir",onclick:function(){caso.rows.splice(caso.rows.indexOf(r),1);registrar("Exclusão de linha incluída",r,"");render();}}));
-    else if(r.zerado)acoes.append(el("button",{type:"button",class:"small",text:"Restaurar",title:r.just,onclick:function(){r.zerado=false;registrar("Restauração de valor",r,"");render();}}));
-    else if(+r.val!==0)acoes.append(el("button",{type:"button",class:"small",text:"Zerar",onclick:function(){pedirZerar(r);}}));
+    else{
+      if(!r.zerado)acoes.append(el("button",{type:"button",class:"small"+(temAj?" ajbtn tem":""),text:"Ajustar valor",title:"Ajustar o valor só para o recálculo (AP02/AP03); não altera o AP01",onclick:function(){pedirMedidor(r);}}));
+      if(r.zerado)acoes.append(el("button",{type:"button",class:"small",text:"Restaurar",title:r.just,onclick:function(){r.zerado=false;registrar("Restauração de valor",r,"");render();}}));
+      else if(+r.val!==0)acoes.append(el("button",{type:"button",class:"small",text:"Zerar",onclick:function(){pedirZerar(r);}}));
+    }
     var msgs=ps.map(function(p){return el("span",{class:"rowmsg"+(p.bloqueia?"":" alr"),text:(p.bloqueia?"Pendência: ":"Alerta: ")+p.msg});});
     tb.append(el("tr",{class:(bloq?"err ":ps.length?"alr ":"")+(r.origem==="incluida"?"inc ":"")+(r.zerado?"zer":""),id:"row-"+r.id},[
+      editCel,
       el("td",{class:"num legend",text:String(i+1)}),el("td",{text:M.br(r.data)}),el("td",{text:r.cod}),el("td",{class:"desc"},[r.desc].concat(msgs)),celTrat(r,b),
-      el("td",{class:"num v"},[el("div",{text:r.origem==="incluida"?"—":fmt(r.val)}),(r.origem!=="incluida"&&!r.zerado)?el("button",{type:"button",class:"small ajbtn"+((r.valRec!==undefined&&r.valRec!==null)?" tem":""),title:"Valor só para o recálculo (AP02/AP03); não altera o AP01 do banco",text:"recálc ✎",onclick:function(){pedirValRec(r);}}):null,(r.valRec!==undefined&&r.valRec!==null)?el("div",{class:"rowmsg alr",text:"recálculo: "+fmt(r.valRec)}):null]),
+      el("td",{class:"num v"},[el("div",{text:r.origem==="incluida"?"—":fmt(r.val)}),(r.origem!=="incluida"&&temAj)?el("div",{class:"rowmsg alr",text:"recálculo: "+fmt((+r.val||0)+(+r.ajRec||0))}):null]),
       el("td",{class:"c"},[r.origem==="incluida"?pill("Incluída","p-acc"):r.zerado?pill("Zerado","p-warn"):r.editado?pill("Editado","p-acc"):""]),
       el("td",{class:"c"},[r.conv?el("span",{class:"pill p-warn",title:"Conversão aplicada pelo banco neste lançamento",text:"Banco: "+r.conv+(coincDatas[r.data]?" (= data legal)":"")}):""]),
-      el("td",{class:"num"},[el("button",{type:"button",class:"small ajbtn"+(r.aj?" tem":""),title:"Editar o valor p/ ajuste manual",text:(r.aj?fmt(r.aj):"0,00")+" ✎",onclick:function(){pedirArred(r);}}),r.ajOrig!==undefined&&r.ajOrig!==r.aj?el("span",{class:"rowmsg alr",text:"editado (era "+fmt(r.ajOrig)+")"}):null]),
+      el("td",{class:"num",text:r.aj?fmt(r.aj):""}),
       el("td",{class:"num",text:r.origem==="incluida"?"":fmt(b.sf)}),
       el("td",{class:"c",text:r.mf?"nº "+r.mf:""}),
       el("td",{class:"c",title:"Moeda legal: "+m.legal+(m.diverge?" · moeda do registro: "+m.registro:"")},[m.legal.split(" ")[0],m.diverge?el("div",{class:"legend",style:"color:var(--warn);white-space:nowrap"},["reg.: "+m.registro.split(" ")[0]]):null]),
@@ -1328,7 +1333,7 @@ function vDig(v){
   fantasmas.filter(function(f){return f.pos>=caso.rows.length;}).forEach(linhaFantasma);
   faixas.filter(function(f){return f.pos>=caso.rows.length;}).forEach(linhaLegal);
   v.append(el("div",{class:"panel"},[el("h2",{text:"Digitação"}),
-    el("div",{class:"scroll full"},[el("table",{},[el("thead",{},[el("tr",{},["#","Data","Código","Descrição","Tratamento","Valor (+/−)","Situação","Conversão","Valor p/ ajuste manual","Saldo banco","Microficha","Moeda",""].map(function(h,k){return el("th",{class:[0,5,8,9].indexOf(k)>=0?"num":[4,6,7,10,11].indexOf(k)>=0?"c":""},[h]);}))]),tb])]),
+    el("div",{class:"scroll full"},[el("table",{},[el("thead",{},[el("tr",{},["Editar","#","Data","Código","Descrição","Tratamento","Valor (+/−)","Situação","Conversão","Valor p/ ajuste manual","Saldo banco","Microficha","Moeda","Ajustes"].map(function(h,k){return el("th",{class:[1,6,9,10].indexOf(k)>=0?"num":[0,5,7,8,11,12,13].indexOf(k)>=0?"c":""},[h]);}))]),tb])]),
     el("p",{class:"legend",style:"margin:0",text:"Linhas em vermelho têm pendência; tracejado indica onde falta um evento. A coluna Moeda mostra a moeda vigente na data e, abaixo, a moeda do registro quando divergem. Nas linhas com número de microficha, informe o saldo atual impresso na microficha."})]));
   var logT=el("tbody");caso.log.slice().reverse().forEach(function(l){logT.append(el("tr",{},[el("td",{text:new Date(l.quando).toLocaleString("pt-BR")}),el("td",{text:l.tipo}),el("td",{text:(l.data?M.br(l.data)+" ":"")+(l.cod||"")+" "+(l.desc||"")}),el("td",{text:l.just}),el("td",{text:l.resp})]));});
   v.append(el("div",{class:"panel",style:"margin-top:18px"},[el("h2",{text:"Registro de ajustes"}),caso.log.length?el("div",{class:"scroll"},[el("table",{},[el("thead",{},[el("tr",{},["Quando","Tipo","Lançamento","Justificativa","Responsável"].map(function(h){return el("th",{text:h});}))]),logT])]):el("p",{class:"muted",text:"Nenhum ajuste registrado."})]));
@@ -1434,32 +1439,51 @@ function pedirEditar(r){
     {k:"val",label:"Valor (+/−)",v:String(r.val).replace(".",",")},
     {k:"conv",label:"Conversão de moeda",type:"select",opts:convOpts,v:r.conv||""},
     {k:"mf",label:"Microficha (nº)",v:r.mf||""},
+    {k:"aj",label:"Valor p/ ajuste manual (coluna H — somado ao saldo no banco e no recálculo)",v:String(r.aj||0).replace(".",",")},
     {k:"j",label:"Justificativa",type:"area"}
   ],"Salvar",function(x){
     if(!/^\d{4}-\d{2}-\d{2}$/.test(x.data))return "Informe a data no formato AAAA-MM-DD.";
     var val=+String(x.val||"0").replace(/−/g,"-").replace(/\./g,"").replace(",",".");if(isNaN(val))return "Valor inválido (ex.: 1.234,56 ou −0,01).";
+    var ajv=+String(x.aj||"0").replace(/−/g,"-").replace(/\./g,"").replace(",",".");if(isNaN(ajv))return "Valor p/ ajuste manual inválido.";
     if(!x.j)return "Informe a justificativa.";
     var desc=x.desc||((rub(x.cod)||[""])[0]);
-    var antes=M.br(r.data)+" · "+(r.cod||"")+" "+r.desc+" · "+fmt(r.val)+(r.conv?" · "+r.conv:"")+(r.mf?" · mf "+r.mf:"");
-    r.data=x.data;r.cod=String(x.cod||"");r.desc=desc;r.val=val;r.conv=x.conv||"";r.mf=x.mf||"";r.editado=true;
-    var depois=M.br(r.data)+" · "+r.cod+" "+r.desc+" · "+fmt(r.val)+(r.conv?" · "+r.conv:"")+(r.mf?" · mf "+r.mf:"");
+    var antes=M.br(r.data)+" · "+(r.cod||"")+" "+r.desc+" · "+fmt(r.val)+(r.conv?" · "+r.conv:"")+(r.mf?" · mf "+r.mf:"")+(r.aj?" · ajuste "+fmt(r.aj):"");
+    r.data=x.data;r.cod=String(x.cod||"");r.desc=desc;r.val=val;r.conv=x.conv||"";r.mf=x.mf||"";r.aj=ajv;r.editado=true;
+    var depois=M.br(r.data)+" · "+r.cod+" "+r.desc+" · "+fmt(r.val)+(r.conv?" · "+r.conv:"")+(r.mf?" · mf "+r.mf:"")+(r.aj?" · ajuste "+fmt(r.aj):"");
     registrar("Edição da digitação: "+antes+" → "+depois,r,x.j);render();
   });
   var ic=document.getElementById("dlg-cod"),id=document.getElementById("dlg-desc");
   if(ic&&id)ic.addEventListener("input",function(){var rb=rub(ic.value.trim());if(rb)id.value=rb[0];});
 }
-function pedirValRec(r){
-  var atual=(r.valRec!==undefined&&r.valRec!==null)?String(r.valRec).replace(".",","):"";
-  dialogo("Valor p/ recálculo",M.br(r.data)+" · "+(r.cod||"")+" "+r.desc+"\nBanco (Apêndice 01): "+fmt(r.val)+". Define um valor que vale SÓ para os apêndices recalculados (AP02/AP03). O Apêndice 01 continua reproduzindo o valor do banco. Deixe em branco para remover.",[
-    {k:"v",label:"Valor p/ recálculo (vazio = remover)",v:atual},
-    {k:"j",label:"Justificativa",type:"area"}
-  ],"Salvar",function(x){
-    var raw=(x.v||"").trim();
-    if(raw===""){if(r.valRec!==undefined&&r.valRec!==null){delete r.valRec;registrar("Valor p/ recálculo removido (volta ao valor do banco "+fmt(r.val)+")",r,x.j);render();}return;}
-    var n=+raw.replace(/−/g,"-").replace(/\./g,"").replace(",",".");if(isNaN(n))return "Valor inválido (ex.: 1.234,56 ou −0,01).";
-    if(!x.j)return "Informe a justificativa.";
-    r.valRec=n;registrar("Valor p/ recálculo: "+fmt(n)+" (o Apêndice 01 mantém "+fmt(r.val)+")",r,x.j);render();
-  });
+function pedirMedidor(r){
+  var layer=document.getElementById("layer");
+  var banco=+r.val||0, d=+r.ajRec||0;
+  function fmtSign(x){x=Math.round(x*100)/100;return (x>0?"+":"")+fmt(x);}
+  function parseAj(s){return +String(s||"0").replace(/−/g,"-").replace(/\s/g,"").replace(/\./g,"").replace(",",".");}
+  var campo=el("input",{type:"text",id:"med-aj",style:"text-align:center;font-family:var(--f-num);width:110px;font-weight:600"});
+  var previa=el("div",{class:"legend",style:"margin:6px 0;font-family:var(--f-num)"});
+  var just=el("textarea",{rows:3});
+  var erro=el("div",{class:"legend",style:"color:var(--crit)"});
+  function pinta(){campo.value=fmtSign(d);var rec=Math.round((banco+d)*100)/100;previa.textContent="Banco (AP01): "+fmt(banco)+"   →   recálculo: "+fmt(rec)+(Math.abs(rec)<0.005?"   (zera o valor — igual ao botão Zerar)":"");}
+  function passo(x){d=Math.round((d+x)*100)/100;pinta();}
+  campo.addEventListener("input",function(){var n=parseAj(campo.value);if(!isNaN(n)){d=Math.round(n*100)/100;var rec=Math.round((banco+d)*100)/100;previa.textContent="Banco (AP01): "+fmt(banco)+"   →   recálculo: "+fmt(rec);}});
+  var sb=function(lbl,x){return el("button",{type:"button",class:"small",onclick:function(){passo(x);}},[lbl]);};
+  var linha=el("div",{style:"display:flex;gap:4px;align-items:center;justify-content:center;flex-wrap:wrap"},[sb("−1,00",-1),sb("−0,10",-0.1),sb("−0,01",-0.01),campo,sb("+0,01",0.01),sb("+0,10",0.1),sb("+1,00",1)]);
+  var zerarVal=el("button",{type:"button",class:"small",onclick:function(){d=Math.round(-banco*100)/100;pinta();}},["Baixar tudo (zerar o valor)"]);
+  var ov=el("div",{class:"overlay",onclick:function(e){if(e.target===ov)ov.remove();}},[el("div",{class:"dlg",role:"dialog","aria-modal":"true","aria-label":"Ajuste de valor"},[
+    el("h2",{text:"Ajuste de valor (recálculo)"}),
+    el("p",{class:"muted",style:"margin:0;white-space:pre-line",text:M.br(r.data)+" · "+(r.cod||"")+" "+r.desc+"\nInforme quanto quer ajustar (R$). Vale só para os apêndices recalculados (AP02/AP03); o Apêndice 01 mantém o valor do banco. Positivo aumenta, negativo diminui."}),
+    el("label",{class:"f"},["Ajuste (+/−)",linha]),previa,el("div",{style:"margin-bottom:6px"},[zerarVal]),
+    el("label",{class:"f"},["Justificativa",just]),erro,
+    el("div",{class:"btns"},[el("button",{type:"button",class:"primary",text:"Salvar",onclick:function(){
+      var n=parseAj(campo.value);if(isNaN(n)){erro.textContent="Ajuste inválido (ex.: +0,03 ou −1,20).";return;}
+      d=Math.round(n*100)/100;
+      if(d===0){if(r.ajRec!==undefined&&r.ajRec!==null){delete r.ajRec;registrar("Ajuste de valor (recálculo) removido",r,just.value);render();}ov.remove();return;}
+      if(!just.value.trim()){erro.textContent="Informe a justificativa.";return;}
+      r.ajRec=d;registrar("Ajuste de valor (recálculo): "+fmtSign(d)+" → recálculo "+fmt(banco+d)+" (AP01 mantém "+fmt(banco)+")",r,just.value);ov.remove();render();
+    }}),el("button",{type:"button",text:"Cancelar",onclick:function(){ov.remove();}})])
+  ])]);
+  layer.append(ov);pinta();campo.focus();
 }
 
 function vSaq(v){
@@ -1586,7 +1610,7 @@ function convInfo(ap,i){
 }
 function linhasAp(ap){
   return ap.rows.map(function(r,i){var c=ap.calc[i],p=c.pct,cv=convInfo(ap,i);
-    return {conv:cv,tag:cv?cv.txt:null,data:M.br(r.data),cod:r.cod,desc:r.desc+((!ap.banco&&((r.reexp&&!c.recalc)||(r.valRec!==undefined&&r.valRec!==null)))?" *":""),pgt:c.pgt?c.pgt:null,atm:p?p.atm:null,j:p?p.j:null,rla:p?p.rla:null,rac:p?p.rac:null,vac:ap.banco||c.vac===null?null:c.vac*100,rd:i===0?null:(c.rd?c.rd:(c.cat?0:null)),sf:c.sf};});
+    return {conv:cv,tag:cv?cv.txt:null,data:M.br(r.data),cod:r.cod,desc:r.desc+((!ap.banco&&((r.reexp&&!c.recalc)||(r.ajRec!==undefined&&r.ajRec!==null&&+r.ajRec!==0)))?" *":""),pgt:c.pgt?c.pgt:null,atm:p?p.atm:null,j:p?p.j:null,rla:p?p.rla:null,rac:p?p.rac:null,vac:ap.banco||c.vac===null?null:c.vac*100,rd:i===0?null:(c.rd?c.rd:(c.cat?0:null)),sf:c.sf};});
 }
 function vAp(v){
   if(bloqueio(v))return;
@@ -1613,7 +1637,7 @@ function notasAp(ap){
     N.push("Conversões monetárias aplicadas nas datas legais (Tabela II do laudo), a reprodução do banco (AP01) mantém as conversões como registradas.");
     ap.rows.forEach(function(r,i){if(r.reexp&&!ap.calc[i].recalc)N.push("* "+M.br(r.data)+" · "+r.desc+": valor do extrato "+fmt(r.valOrig)+", reexpresso "+r.reexp+" = "+fmt(r.val)+".");});
   }
-  ap.rows.forEach(function(r){if(r.valRec!==undefined&&r.valRec!==null)N.push("* "+M.br(r.data)+" · "+r.desc+": valor ajustado manualmente para o recálculo (o Apêndice 01 mantém o valor do banco).");});
+  ap.rows.forEach(function(r){if(r.ajRec!==undefined&&r.ajRec!==null&&+r.ajRec!==0)N.push("* "+M.br(r.data)+" · "+r.desc+": valor ajustado manualmente para o recálculo (o Apêndice 01 mantém o valor do banco).");});
   return N;
 }
 function regraTxt(g){if(!g)return "Sem regra para o código: mantém o valor do banco";var c=[];if(g.anoIni&&g.anoFim)c.push("exercícios "+g.anoIni+"–"+g.anoFim);else if(g.anoIni)c.push("a partir de "+g.anoIni);else if(g.anoFim)c.push("até "+g.anoFim);if(g.apos)c.push("após "+g.apos);return "Código "+g.cod+(c.length?" ("+c.join("; ")+")":"")+" → "+M.TRATAMENTOS[g.trat].curto;}
