@@ -297,7 +297,7 @@ tbody tr:nth-child(even){background:#fafafa}
     <button class="nav-btn" data-tab="relatorios" onclick="switchTab('relatorios')"><span>▤</span> Relatórios</button>
     <button class="nav-btn" data-tab="config" onclick="switchTab('config')"><span>⚙</span> Tabelas de Cadastro</button>
     <div class="nav-sec">Processos PASEP</div>
-    <button class="nav-btn sub" data-tab="pasep" onclick="abrirPasep()"><span>①</span> Etapas do processo</button>
+    <button class="nav-btn sub" data-tab="pasep" onclick="abrirPasep()"><span>⚙</span> Esteira de Automação</button>
     <button class="nav-btn sub" data-tab="motor" onclick="abrirMotor()"><span>∑</span> Calculadora do PASEP</button>
     <button class="nav-btn sub" data-tab="modelos" onclick="switchTab('modelos');mlCarregarPastaModelos()"><span>❏</span> Modelos de Documentos</button>
     <div class="sidebar-footer">
@@ -348,7 +348,8 @@ tbody tr:nth-child(even){background:#fafafa}
         <!-- Estado 1: lista de processos PASEP -->
         <div id="pasep-busca">
           <div class="topbar">
-            <div><div class="page-title">Processos PASEP</div><p class="page-sub" style="margin:2px 0 0">Escolha um processo para seguir as etapas: 1 Pré-análise, 2 Digitação, 3 Cálculo PASEP e 4 Modelos de documento.</p></div>
+            <div><div class="page-title">Esteira de Automação</div><p class="page-sub" style="margin:2px 0 0">Os processos com perito assistente João Marcelo entram automaticamente. Fluxo: 1 Pré-análise · 2 Digitação · 3 Cálculo · 4 Modelos. A fila é ordenada pelo prazo do laudo.</p></div>
+            <button class="primary-btn btn-blue" onclick="esteiraAbrirChamar()">+ Chamar processo pra esteira</button>
           </div>
           <div class="card">
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
@@ -369,6 +370,7 @@ tbody tr:nth-child(even){background:#fafafa}
             </div>
             <div style="flex:1"></div>
             <button class="act-btn act-gray" onclick="abrirPastaProcesso(pasepNum)">📎 Pasta</button>
+            <button class="act-btn act-gray" onclick="esteiraRemover(pasepNum)" title="Tira este processo do fluxo automático (continua no sistema)">⊘ Tirar da esteira</button>
             <button class="primary-btn btn-blue" onclick="abrirPasep('')">Abrir outro processo</button>
           </div>
           <div class="ps-steps" id="pasep-steps"></div>
@@ -1008,6 +1010,16 @@ tbody tr:nth-child(even){background:#fafafa}
   </div>
 </div>
 
+<!-- CHAMAR PROCESSO PRA ESTEIRA -->
+<div class="modal-overlay" id="modal-esteira">
+  <div class="modal-box" style="max-width:560px">
+    <div class="modal-head"><div class="modal-title">Chamar processo pra esteira</div><button class="modal-close" onclick="fecharModal('modal-esteira')">✕</button></div>
+    <div style="font-size:11.5px;color:var(--muted);margin-bottom:8px">Os processos do João Marcelo já entram sozinhos. Use isto para trazer um processo de outro perito (ou um que você tirou antes) para a esteira de automação.</div>
+    <input class="filter-input" id="est-q" placeholder="Buscar número, autor, réu, perito..." oninput="esteiraRenderCandidatos()" style="width:100%;margin-bottom:8px">
+    <div id="est-lista" style="display:flex;flex-direction:column;gap:6px;max-height:48vh;overflow:auto"></div>
+  </div>
+</div>
+
 <!-- CONFIRM -->
 <div class="confirm-overlay" id="confirm-del">
   <div class="confirm-box">
@@ -1056,7 +1068,10 @@ const MODELOS_OUTROS_FOLDER_ID='120DaH_Q4SwBa08j46ByZoIG1hSKjfD-1'; // pasta de 
 const REDIRECT=location.href.split('?')[0].split('#')[0];
 const SCOPES='https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive';
 const BASE_URL=`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}`;
-const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","adv_reu","vlr_causa","gratuidade","data_nomeacao","vlr_honorario","perito_assistente","etapa_atual","data_limite_etapa_atual","em_diligencia","vlr_proposta","tribunal","teor_sentenca","motivo_cancelamento"];
+const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","adv_reu","vlr_causa","gratuidade","data_nomeacao","vlr_honorario","perito_assistente","etapa_atual","data_limite_etapa_atual","em_diligencia","vlr_proposta","tribunal","teor_sentenca","motivo_cancelamento",
+  /* Esteira de Automação (Fase 1) */ "esteira_status",
+  /* Pré-análise */ "preanalise_status","preanalise_data","preanalise_folhas","preanalise_resumo","preanalise_alertas","preanalise_link",
+  /* Digitação */ "dig_status","dig_estagiario","dig_urgencia","dig_enviado_em","dig_devolvido_em","dig_planilha_link"];
 const HDR_M=["id","num_processo","tipo","etapa_nova","observacao","data_registro","tem_prazo","data_intimacao","prazo_dias","data_limite","data_inicio_diligencia","data_fim_diligencia","dias_diligencia"];
 const HDR_A=["id","num_processo","perc_alvara","vlr_recebido","data_recebimento","observacao","transferido_pa","data_transferencia","perc_imposto","perc_repasse_pa"];
 const HDR_T=["id","assunto","tese","ativo"];
@@ -1065,6 +1080,11 @@ const HDR_TAREFAS=["id","num_processo","descricao","prazo","feita","data_conclus
 const HDR_ASSUNTOS=["id","nome","ativo"];
 const HDR_VARAS=["id","nome","tribunal","comarca","estado","ativo"];
 const HDR_JUIZES=["id","vara","nome","genero","titular","ativo"];
+// Coluna final da aba 'processos' (calculada do tamanho do HDR_P) — evita ranges fixos ao estender o schema
+function colLetter(n){let s='';while(n>0){const m=(n-1)%26;s=String.fromCharCode(65+m)+s;n=Math.floor((n-1)/26);}return s;}
+const COL_P=colLetter(HDR_P.length);
+// Esteira de Automação: processos cujo perito assistente casa com este nome entram na esteira automaticamente
+const ESTEIRA_PERITO='joao marcelo';
 const ETAPAS=["Apresentar Proposta de Honorários","Proposta de Honorários Apresentada","Apresentar Defesa da Proposta","Defesa da Proposta Apresentada","Apresentar Laudo Pericial","Laudo Pericial Apresentado","Apresentar Esclarecimentos Complementares","Esclarecimentos Complementares Apresentado","Sentença Proferida","Encerrado"];
 const ETAPAS_COM_PRAZO=new Set(["Apresentar Proposta de Honorários","Apresentar Defesa da Proposta","Apresentar Laudo Pericial","Apresentar Esclarecimentos Complementares"]);
 const ETAPAS_DILIGENCIA=new Set(["Apresentar Laudo Pericial","Apresentar Esclarecimentos Complementares"]);
@@ -1240,7 +1260,7 @@ async function sheetsUpdate(range,values){
 const sheetIdCache={};
 async function getSheetId(nome){if(sheetIdCache[nome])return sheetIdCache[nome];const r=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=sheets.properties`,{headers:{Authorization:`Bearer ${accessToken}`}});const d=await r.json();d.sheets.forEach(s=>sheetIdCache[s.properties.title]=s.properties.sheetId);return sheetIdCache[nome];}
 async function deletarLinha(aba,rowNum){const sheetId=await getSheetId(aba);const r=await fetch(`${BASE_URL}:batchUpdate`,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({requests:[{deleteDimension:{range:{sheetId,dimension:'ROWS',startIndex:rowNum-1,endIndex:rowNum}}}]})});if(!r.ok)handleApiError(r.status);}
-async function lerAba(aba,hdrs){const rows=await sheetsGet(`${aba}!A2:Z`);return rows.filter(r=>r.some(c=>c!=='')).map(r=>rowToObj(hdrs,r));}
+async function lerAba(aba,hdrs){const rows=await sheetsGet(`${aba}!A2:AZ`);return rows.filter(r=>r.some(c=>c!=='')).map(r=>rowToObj(hdrs,r));}
 async function garantirAbaTarefas(){
   const r=await fetch(`${BASE_URL}?fields=sheets.properties.title`,{headers:{Authorization:`Bearer ${accessToken}`}});
   if(!r.ok)handleApiError(r.status);
@@ -1294,11 +1314,19 @@ async function carregarVarasJuizes(){
   try{await garantirAbasVarasJuizes();listaVaras=await lerAba('varas',HDR_VARAS);listaJuizes=await lerAba('juizes',HDR_JUIZES);}
   catch(e){listaVaras=[];listaJuizes=[];console.warn('Varas/Juizes:',e.message);}
 }
-async function encontrarLinha(aba,campo,valor,hdrs){const all=await sheetsGet(`${aba}!A1:Z`);const col=hdrs.indexOf(campo);for(let i=1;i<all.length;i++){if((all[i][col]||'')===String(valor))return i+1;}return -1;}
+async function encontrarLinha(aba,campo,valor,hdrs){const all=await sheetsGet(`${aba}!A1:AZ`);const col=hdrs.indexOf(campo);for(let i=1;i<all.length;i++){if((all[i][col]||'')===String(valor))return i+1;}return -1;}
 
+// Garante que a linha 1 da aba 'processos' tenha todas as colunas do HDR_P (idempotente; escreve só se faltar coluna)
+async function garantirColunasProcessos(){
+  try{
+    const r=await sheetsGet('processos!A1:AZ');const atual=(r[0]||[]).filter(c=>String(c||'').trim()!=='');
+    if(atual.length<HDR_P.length)await sheetsUpdate(`processos!A1:${COL_P}1`,[HDR_P]);
+  }catch(e){console.warn('Cabeçalho processos:',e.message);}
+}
 async function carregarDados(){
   document.getElementById('btnReload').disabled=true;showSpinner('📋 Lendo processos...');
   try{
+    await garantirColunasProcessos();
     processos=await lerAba('processos',HDR_P);showSpinner('📝 Lendo movimentações...');
     movs=await lerAba('movimentacoes',HDR_M);showSpinner('💰 Lendo honorários...');
     alvaras=await lerAba('alvaras',HDR_A);showSpinner('⚙ Lendo configurações...');
@@ -1739,6 +1767,22 @@ function ehPasep(p){return String(p.assunto||'').trim().toUpperCase()==='PASEP';
 function processosPasep(){return processosFiltradosPorPerfil().filter(p=>ehPasep(p)&&!/cancel/i.test(p.etapa_atual||''));}
 function pasepAttr(s){return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/"/g,'&quot;');}
 
+// ─── ESTEIRA DE AUTOMAÇÃO ─────────────────────────────────────────────────────
+const _norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+// Processo cujo perito assistente casa com o dono da esteira
+function peritoDaEsteira(p){return _norm(p.perito_assistente).includes(ESTEIRA_PERITO);}
+// Está na esteira? 'removido' tira; 'na esteira'/'concluido' força entrada (override manual); vazio = regra automática (perito)
+function naEsteira(p){
+  const st=_norm(p.esteira_status);
+  if(st==='removido'||st==='fora')return false;
+  if(st==='na esteira'||st==='concluido'||st==='concluído')return true;
+  return peritoDaEsteira(p);
+}
+// Lista da esteira: tudo que está na esteira e não foi cancelado (independe do Perfil — a esteira é do dono)
+function processosEsteira(){return processos.filter(p=>naEsteira(p)&&!/cancel/i.test(p.etapa_atual||''));}
+// Prazo do laudo (data_limite_etapa_atual) → Date, para ordenar a fila por tempestividade
+function esteiraPrazo(p){const d=new Date(p.data_limite_etapa_atual);return isNaN(d)?Infinity:d.getTime();}
+
 async function driveAcharOuCriarPasta(nome,parent){
   const id=await driveBuscarSubpasta(nome,parent);if(id)return id;
   const r=await fetch('https://www.googleapis.com/drive/v3/files?fields=id&supportsAllDrives=true',{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({name:nome,mimeType:'application/vnd.google-apps.folder',parents:[parent]})});
@@ -1759,17 +1803,68 @@ async function driveListarPasta(parent){
 function pasepRenderBusca(){
   const box=document.getElementById('pasep-reslist');if(!box)return;
   const q=(document.getElementById('pasep-q')||{value:''}).value.toLowerCase().trim();
-  const todos=processosPasep();
+  const todos=processosEsteira();
+  const urg=p=>_norm(p.dig_urgencia)==='urgente'?0:1;
   const lista=todos.filter(p=>!q||[p.num,p.autor,p.reu].join(' ').toLowerCase().includes(q))
-    .slice().sort((a,b)=>String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
+    .slice().sort((a,b)=>urg(a)-urg(b)||esteiraPrazo(a)-esteiraPrazo(b)||String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
   const sc=document.getElementById('pasep-scope');
-  if(sc)sc.innerHTML=(perfilAtual?('Processos PASEP de <b style="color:var(--blue)">'+mlEsc(perfilAtual)+'</b>. Troque o Perfil na barra lateral para ver outros.'):'Perfil <b style="color:var(--blue)">Coordenador Geral</b>: todos os processos PASEP.')+' Entram os processos com Assunto “PASEP”, exceto os cancelados.';
+  if(sc)sc.innerHTML='Entram automaticamente os processos com perito assistente <b style="color:var(--blue)">João Marcelo</b> (exceto cancelados). Use “+ Chamar” para trazer outro, ou abra um processo e use “Tirar da esteira”. Ordenados por <b>prazo do laudo</b> (os urgentes primeiro).';
   const ct=document.getElementById('pasep-count');if(ct)ct.textContent=lista.length+' de '+todos.length;
-  if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo PASEP encontrado.</div>';return;}
+  if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo na esteira. Use “+ Chamar processo pra esteira”.</div>';return;}
   box.innerHTML=lista.map(p=>`<button type="button" onclick="abrirPasep('${pasepAttr(p.num)}')" style="display:flex;gap:12px;align-items:center;padding:12px 14px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);cursor:pointer;text-align:left;font-family:inherit;width:100%" onmouseover="this.style.borderColor='var(--blue-l)';this.style.background='#fff'" onmouseout="this.style.borderColor='var(--gray3)';this.style.background='var(--gray)'">
-      <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13.5px;color:var(--text);display:block">${mlEsc(p.autor||'(sem autor)')}</span>
-      <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)} · ${mlEsc(p.etapa_atual||'—')}${p.perito_assistente?' · '+mlEsc(p.perito_assistente):''}</span></span>
+      <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13.5px;color:var(--text);display:block">${_norm(p.dig_urgencia)==='urgente'?'<span title="Urgente" style="color:var(--red)">● </span>':''}${mlEsc(p.autor||'(sem autor)')}</span>
+      <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}${p.data_limite_etapa_atual?' · prazo '+mlEsc(p.data_limite_etapa_atual):''}</span>
+      <span style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${esteiraBadgePre(p)}${esteiraBadgeDig(p)}</span></span>
       <span style="font-size:12px;font-weight:700;color:var(--blue);flex-shrink:0">Abrir →</span></button>`).join('');
+}
+// Badges de status (pré-análise e digitação) para a lista da esteira
+function _pill(txt,bg,fg){return `<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap">${txt}</span>`;}
+function esteiraBadgePre(p){
+  const s=_norm(p.preanalise_status);
+  if(s==='pronta'||s==='concluida'||s==='concluída')return _pill('✓ Pré-análise','#dcfce7','#166534');
+  if(s==='erro')return _pill('⚠ Pré-análise','#fee2e2','#991b1b');
+  return _pill('Pré-análise pendente','#f1f5f9','#475569');
+}
+function esteiraBadgeDig(p){
+  const s=_norm(p.dig_status);
+  if(s==='conferido')return _pill('✓ Digitação conferida','#dcfce7','#166534');
+  if(s==='devolvido')return _pill('Digitação devolvida','#dbeafe','#1e40af');
+  if(s==='enviado')return _pill('Enviado p/ digitação','#fef9c3','#854d0e');
+  if(s==='a digitar')return _pill('A digitar','#f1f5f9','#475569');
+  return _pill('Digitação —','#f1f5f9','#94a3b8');
+}
+// Persiste campos parciais de um processo na planilha (preserva os demais) e atualiza o estado em memória
+async function salvarProcessoCampos(num,campos){
+  const p=processos.find(x=>x.num===num);if(!p)throw new Error('Processo não encontrado.');
+  const upd={...p,...campos};
+  const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn<0)throw new Error('Linha não encontrada na planilha.');
+  await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);
+  Object.assign(p,upd);return p;
+}
+// Chamar processo pra esteira (override manual)
+function esteiraAbrirChamar(){const i=document.getElementById('est-q');if(i)i.value='';esteiraRenderCandidatos();abrirModal('modal-esteira');}
+function esteiraRenderCandidatos(){
+  const box=document.getElementById('est-lista');if(!box)return;
+  const q=_norm((document.getElementById('est-q')||{value:''}).value);
+  const cand=processos.filter(p=>!naEsteira(p)&&!/cancel/i.test(p.etapa_atual||''))
+    .filter(p=>!q||_norm([p.num,p.autor,p.reu,p.perito_assistente].join(' ')).includes(q))
+    .sort((a,b)=>String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR')).slice(0,60);
+  if(!cand.length){box.innerHTML='<div style="padding:20px;text-align:center;color:var(--faint);font-size:12.5px">Nenhum processo fora da esteira com esse filtro.</div>';return;}
+  box.innerHTML=cand.map(p=>`<div style="display:flex;gap:10px;align-items:center;padding:9px 11px;border:1px solid var(--gray3);border-radius:9px">
+    <span style="flex:1;min-width:0"><b style="font-size:12.5px">${mlEsc(p.autor||'(sem autor)')}</b><br><span style="font-size:11px;color:var(--muted)">${mlEsc(p.num)} · ${mlEsc(p.perito_assistente||'sem perito')}</span></span>
+    <button class="act-btn act-blue" onclick="esteiraChamar('${pasepAttr(p.num)}')">+ Esteira</button></div>`).join('');
+}
+async function esteiraChamar(num){
+  try{toast('⏳ Adicionando à esteira…');await salvarProcessoCampos(num,{esteira_status:'na esteira'});
+    toast('✅ Processo na esteira.');fecharModal('modal-esteira');pasepRenderBusca();}
+  catch(e){toast('❌ '+e.message,'error');}
+}
+function esteiraRemover(num){
+  abrirConfirm('Tirar este processo da esteira de automação? Ele continua no sistema normalmente; só sai do fluxo automático (pré-análise e digitação em lote).',async()=>{
+    try{toast('⏳ Removendo da esteira…');await salvarProcessoCampos(num,{esteira_status:'removido'});
+      toast('✅ Fora da esteira.');abrirPasep('');}
+    catch(e){toast('❌ '+e.message,'error');}
+  });
 }
 
 function abrirPasep(num,etapa){
@@ -1831,6 +1926,8 @@ function pasepBlocoPasta(pa,arqs,c,idx){
 
 function pasepAcoesEtapa(e,num){
   const n=pasepAttr(num);
+  if(e.k==='preanalise')return pasepPrePainel(num);
+  if(e.k==='digitacao')return pasepDigPainel(num);
   if(e.k==='calculo')return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><button class="primary-btn btn-blue" onclick="pasepAbrirCalculadora('${n}')">∑ Abrir na Calculadora do PASEP</button></div>`;
   if(e.k==='modelos')return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
     <button class="primary-btn btn-blue" onclick="pasepAbrirModelos('pasep')">Simulador do modelo de laudo</button>
@@ -1841,6 +1938,65 @@ function pasepAcoesEtapa(e,num){
 }
 function pasepAbrirCalculadora(num){if(motorNum===num)abrirMotor();else abrirMotor(num);}
 function pasepAbrirModelos(sec){switchTab('modelos');mlCarregarPastaModelos();mdTab(sec);}
+
+// ─── Painel da PRÉ-ANÁLISE (status; geração automática entra na próxima etapa) ──
+function pasepPrePainel(num){
+  const p=processos.find(x=>x.num===num);if(!p)return '';
+  const s=_norm(p.preanalise_status);
+  const pronto=['pronta','concluida','concluída'].includes(s);
+  return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
+    <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Pré-análise</div>
+    <div style="font-size:12.5px;color:var(--text);margin-bottom:6px">Status: <b>${pronto?'pronta':(s==='erro'?'erro':'pendente')}</b>${p.preanalise_data?' · '+mlEsc(p.preanalise_data):''}</div>
+    ${p.preanalise_folhas?'<div style="font-size:12px;color:var(--muted);margin-bottom:6px">Folhas apontadas: '+mlEsc(p.preanalise_folhas)+'</div>':''}
+    ${p.preanalise_resumo?'<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+mlEsc(p.preanalise_resumo)+'</div>':''}
+    ${p.preanalise_alertas?'<div style="font-size:12px;color:#991b1b;background:#fee2e2;border-radius:7px;padding:6px 9px;margin-bottom:6px">⚠ '+mlEsc(p.preanalise_alertas)+'</div>':''}
+    ${p.preanalise_link?'<a class="act-btn act-gray" style="text-decoration:none" href="'+encodeURI(p.preanalise_link)+'" target="_blank" rel="noopener">Abrir relatório completo</a>':''}
+    <div style="font-size:11px;color:var(--muted);margin-top:8px">A geração automática (rotina das 2h) e o botão “Rodar agora” entram na próxima etapa da construção. Por ora, este painel mostra o resultado quando existir.</div>
+  </div>`;
+}
+
+// ─── Painel de CONTROLE DA DIGITAÇÃO (dentro do sistema; interface do estagiário é a Fase 2) ──
+function pasepDigPainel(num){
+  const p=processos.find(x=>x.num===num);if(!p)return '';
+  const st=_norm(p.dig_status),n=pasepAttr(num);
+  const steps=[['a digitar','A digitar'],['enviado','Enviado'],['devolvido','Devolvido'],['conferido','Conferido']];
+  const pills=steps.map(([k,lab])=>`<button class="act-btn ${st===k?'act-blue':'act-gray'}" style="${st===k?'':'opacity:.75'}" onclick="digSetStatus('${n}','${k}')">${lab}</button>`).join('');
+  const urg=_norm(p.dig_urgencia)==='urgente';
+  const preOk=['pronta','concluida','concluída'].includes(_norm(p.preanalise_status));
+  const gate=preOk?'':'<div style="font-size:11px;color:#854d0e;background:#fef9c3;border-radius:7px;padding:6px 9px;margin-bottom:9px">⚠ A pré-análise ainda não foi registrada. Normalmente o envio pro estagiário vem depois dela — é ela que aponta as folhas das microfichas e dos extratos.</div>';
+  return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
+    <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Controle da digitação</div>
+    ${gate}
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${pills}</div>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+      <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:3px">Estagiário</label>
+        <input class="filter-input" id="dig-estag" value="${String(p.dig_estagiario||'').replace(/"/g,'&quot;')}" placeholder="nome" style="min-width:170px"></div>
+      <button class="act-btn act-gray" onclick="digSetEstagiario('${n}')">Salvar estagiário</button>
+      <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" ${urg?'checked':''} onchange="digSetUrgencia('${n}',this.checked)"> Urgente (fura a fila)</label>
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin-top:8px">
+      ${p.dig_enviado_em?'Enviado em <b>'+mlEsc(p.dig_enviado_em)+'</b>. ':''}${p.dig_devolvido_em?'Devolvido em <b>'+mlEsc(p.dig_devolvido_em)+'</b>. ':''}${p.data_limite_etapa_atual?'Prazo do laudo: <b>'+mlEsc(p.data_limite_etapa_atual)+'</b>.':''}
+    </div>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px">A planilha devolvida fica na pasta “${mlEsc(PASEP_SUB.dig)}” abaixo. O envio por e-mail e a interface do estagiário entram na Fase 2.</div>
+  </div>`;
+}
+async function digSetStatus(num,status){
+  const p=processos.find(x=>x.num===num);if(!p)return;
+  const campos={dig_status:status},hoje=new Date().toISOString().slice(0,10);
+  if(status==='enviado'&&!p.dig_enviado_em)campos.dig_enviado_em=hoje;
+  if(status==='devolvido'&&!p.dig_devolvido_em)campos.dig_devolvido_em=hoje;
+  try{toast('⏳ Salvando…');await salvarProcessoCampos(num,campos);toast('✅ Digitação: '+status);pasepRenderEtapa();}
+  catch(e){toast('❌ '+e.message,'error');}
+}
+async function digSetUrgencia(num,on){
+  try{await salvarProcessoCampos(num,{dig_urgencia:on?'urgente':''});toast(on?'⚡ Marcado como urgente':'Urgência removida');}
+  catch(e){toast('❌ '+e.message,'error');}
+}
+async function digSetEstagiario(num){
+  const v=(document.getElementById('dig-estag')||{value:''}).value.trim();
+  try{await salvarProcessoCampos(num,{dig_estagiario:v});toast('✅ Estagiário salvo');}
+  catch(e){toast('❌ '+e.message,'error');}
+}
 
 async function pasepRenderEtapa(force){
   pasepRenderSteps();
@@ -2322,7 +2478,7 @@ async function confirmarCancelarProcesso(){
     const mov={id:uid(),num_processo:p.num,tipo:'Observação Simples',etapa_nova:'',observacao:'❌ Processo cancelado — '+motivo,data_registro:today(),tem_prazo:'FALSE',data_intimacao:'',prazo_dias:'',data_limite:'',data_inicio_diligencia:'',data_fim_diligencia:'',dias_diligencia:''};
     await sheetsAppend('movimentacoes!A:M',[objToRow(HDR_M,mov)]);movs.push(mov);
     const upd={...p,etapa_atual:'Cancelado',em_diligencia:'FALSE',data_limite_etapa_atual:'',motivo_cancelamento:motivo};
-    const rn=await encontrarLinha('processos','num',p.num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+    const rn=await encontrarLinha('processos','num',p.num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
     fecharModal('modal-cancelar');renderTudo();toast('✅ Processo cancelado.');
   }catch(e){toast('❌ '+e.message,'error');}
   finally{btn.disabled=false;btn.textContent='✕ Cancelar processo';}
@@ -2335,7 +2491,7 @@ function reabrirProcesso(num){
       const novaEtapa=movEtapas.length?movEtapas[0].etapa_nova:'Apresentar Proposta de Honorários';
       const novoPrazo=movEtapas.length?(movEtapas[0].data_limite||''):'';
       const upd={...p,etapa_atual:novaEtapa,data_limite_etapa_atual:novoPrazo,motivo_cancelamento:''};
-      const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+      const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
       renderTudo();toast('✅ Processo reaberto!');
     }catch(e){toast('❌ '+e.message,'error');}
   });
@@ -3071,7 +3227,7 @@ async function salvarDiligencia(){
     const obj={id:uid(),num_processo:numProcDil,tipo:'Diligência',etapa_nova:'',observacao:document.getElementById('dil-obs').value,data_registro:today(),tem_prazo:'FALSE',data_intimacao:'',prazo_dias:'',data_limite:'',data_inicio_diligencia:ini,data_fim_diligencia:'',dias_diligencia:''};
     await sheetsAppend('movimentacoes!A:M',[objToRow(HDR_M,obj)]);movs.push(obj);
     const p=processos.find(x=>x.num===numProcDil);
-    if(p){const upd={...p,em_diligencia:'TRUE'};const rn=await encontrarLinha('processos','num',numProcDil,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+    if(p){const upd={...p,em_diligencia:'TRUE'};const rn=await encontrarLinha('processos','num',numProcDil,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
     toast('✅ Diligência iniciada!');fecharModal('modal-dil');renderTudo();
   }catch(e){toast('❌ '+e.message,'error');}
   finally{btn.disabled=false;btn.textContent='💾 Iniciar';}
@@ -3244,7 +3400,7 @@ async function salvarAssunto(){
       // Renomeou? Propaga para as teses e processos que referenciam esse assunto
       if(nomeAntigo&&nomeAntigo!==nome){
         for(const t of teses.filter(x=>x.assunto===nomeAntigo)){const upd={...t,assunto:nome};const r=await encontrarLinha('assuntos_teses','id',t.id,HDR_T);if(r>0)await sheetsUpdate(`assuntos_teses!A${r}:D${r}`,[objToRow(HDR_T,upd)]);Object.assign(t,upd);}
-        for(const p of processos.filter(x=>x.assunto===nomeAntigo)){const upd={...p,assunto:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:U${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+        for(const p of processos.filter(x=>x.assunto===nomeAntigo)){const upd={...p,assunto:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:${COL_P}${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
       }
       toast('✅ Assunto atualizado!');
     }
@@ -3292,7 +3448,7 @@ async function salvarVara(){
       const rn=await encontrarLinha('varas','id',obj.id,HDR_VARAS);if(rn<0)throw new Error('Não encontrado.');
       await sheetsUpdate(`varas!A${rn}:F${rn}`,[objToRow(HDR_VARAS,obj)]);listaVaras[editVaraIdx]={...obj};
       if(nomeAntigo&&nomeAntigo!==nome){
-        for(const p of processos.filter(x=>x.vara===nomeAntigo)){const upd={...p,vara:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:U${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+        for(const p of processos.filter(x=>x.vara===nomeAntigo)){const upd={...p,vara:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:${COL_P}${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
         for(const j of listaJuizes.filter(x=>x.vara===nomeAntigo)){const upd={...j,vara:nome};const r=await encontrarLinha('juizes','id',j.id,HDR_JUIZES);if(r>0)await sheetsUpdate(`juizes!A${r}:F${r}`,[objToRow(HDR_JUIZES,upd)]);Object.assign(j,upd);}
       }
       toast('✅ Vara atualizada!');
@@ -3354,7 +3510,7 @@ async function salvarJuiz(){
     else{
       const rn=await encontrarLinha('juizes','id',obj.id,HDR_JUIZES);if(rn<0)throw new Error('Não encontrado.');
       await sheetsUpdate(`juizes!A${rn}:F${rn}`,[objToRow(HDR_JUIZES,obj)]);listaJuizes[editJuizIdx]={...obj};
-      if(nomeAntigo&&nomeAntigo!==nome){for(const p of processos.filter(x=>x.juiz===nomeAntigo)){const upd={...p,juiz:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:U${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
+      if(nomeAntigo&&nomeAntigo!==nome){for(const p of processos.filter(x=>x.juiz===nomeAntigo)){const upd={...p,juiz:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:${COL_P}${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
       toast('✅ Juiz atualizado!');
     }
     fecharModal('modal-juiz');renderTudo();
@@ -3481,8 +3637,8 @@ async function salvarProcesso(){
   const obj={num,autor:document.getElementById('f-autor-proc').value,reu:document.getElementById('f-reu').value,assunto:document.getElementById('f-assunto').value,teses:getTesesProc().join(', '),vara:document.getElementById('f-vara-proc').value,juiz:document.getElementById('f-juiz').value,adv_autor:document.getElementById('f-adv-autor').value,adv_reu:document.getElementById('f-adv-reu').value,vlr_causa:document.getElementById('f-vlr-causa').value,gratuidade:boolStr(document.getElementById('f-gratuidade').checked),data_nomeacao:document.getElementById('f-data-nom').value,vlr_honorario:document.getElementById('f-vlr-hon').value,perito_assistente:document.getElementById('f-perito-ass').value,etapa_atual:modoProc==='novo'?'Apresentar Proposta de Honorários':(existente?.etapa_atual||'Apresentar Proposta de Honorários'),data_limite_etapa_atual:modoProc==='novo'?'':(existente?.data_limite_etapa_atual||''),em_diligencia:modoProc==='novo'?'FALSE':(existente?.em_diligencia||'FALSE'),vlr_proposta:document.getElementById('f-vlr-proposta').value,tribunal:document.getElementById('f-tribunal').value,teor_sentenca:document.getElementById('f-teor').value,motivo_cancelamento:existente?.motivo_cancelamento||''};
   const btn=document.getElementById('btn-salvar-proc');btn.disabled=true;btn.textContent='⏳ Salvando...';
   try{
-    if(modoProc==='novo'){await sheetsAppend('processos!A:U',[objToRow(HDR_P,obj)]);processos.push(obj);toast('✅ Processo cadastrado!');}
-    else{const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn<0)throw new Error('Não encontrado.');await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,obj)]);const idx=processos.findIndex(p=>p.num===num);if(idx>=0)processos[idx]={...obj};toast('✅ Processo atualizado!');}
+    if(modoProc==='novo'){await sheetsAppend(`processos!A:${COL_P}`,[objToRow(HDR_P,obj)]);processos.push(obj);toast('✅ Processo cadastrado!');}
+    else{const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn<0)throw new Error('Não encontrado.');await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,obj)]);const idx=processos.findIndex(p=>p.num===num);if(idx>=0)processos[idx]={...obj};toast('✅ Processo atualizado!');}
     fecharModal('modal-processo');renderTudo();
   }catch(e){toast('❌ '+e.message,'error');}
   finally{btn.disabled=false;btn.textContent='💾 Salvar';}
@@ -3502,7 +3658,7 @@ async function salvarMov(){
       const rn=await encontrarLinha('movimentacoes','id',movDil.id,HDR_M);if(rn<0)throw new Error('Movimentação não encontrada.');
       await sheetsUpdate(`movimentacoes!A${rn}:M${rn}`,[objToRow(HDR_M,upd)]);movs[editMovIdx]={...upd};
       const p=processos.find(x=>x.num===num);
-      if(p){let novaDataLim=p.data_limite_etapa_atual;if(p.data_limite_etapa_atual&&dias>0)novaDataLim=addDiasUteis(p.data_limite_etapa_atual,dias)||p.data_limite_etapa_atual;const updP={...p,em_diligencia:'FALSE',data_limite_etapa_atual:novaDataLim};const rnP=await encontrarLinha('processos','num',num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:U${rnP}`,[objToRow(HDR_P,updP)]);Object.assign(p,updP);}
+      if(p){let novaDataLim=p.data_limite_etapa_atual;if(p.data_limite_etapa_atual&&dias>0)novaDataLim=addDiasUteis(p.data_limite_etapa_atual,dias)||p.data_limite_etapa_atual;const updP={...p,em_diligencia:'FALSE',data_limite_etapa_atual:novaDataLim};const rnP=await encontrarLinha('processos','num',num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,updP)]);Object.assign(p,updP);}
       toast('✅ Diligência encerrada!');fecharModal('modal-mov');renderTudo();return;
     }
     // MOVIMENTAÇÃO NORMAL
@@ -3520,22 +3676,22 @@ async function salvarMov(){
         let novasTeses=p.teses||'';if(etapaNova==='Laudo Pericial Apresentado'){const t=getTesesSelecionadas();if(t.length)novasTeses=t.join(', ');}
         const novaDataLim=temPrazo?obj.data_limite:'';
         const upd={...p,etapa_atual:etapaNova,data_limite_etapa_atual:novaDataLim,teses:novasTeses};
-        const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+        const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
       }
     }
     // Atualiza teses na edição de laudo
     if(modoMov==='editar'&&etapaNova==='Laudo Pericial Apresentado'){
-      const p=processos.find(x=>x.num===num);if(p){const t=getTesesSelecionadas();const upd={...p,teses:t.join(', ')};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+      const p=processos.find(x=>x.num===num);if(p){const t=getTesesSelecionadas();const upd={...p,teses:t.join(', ')};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
     }
     // Valor proposta
     if(etapaNova==='Proposta de Honorários Apresentada'){
       const vlrProposta=document.getElementById('m-vlr-proposta').value;
-      if(vlrProposta){const p=processos.find(x=>x.num===num);if(p){const upd={...p,vlr_proposta:vlrProposta};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
+      if(vlrProposta){const p=processos.find(x=>x.num===num);if(p){const upd={...p,vlr_proposta:vlrProposta};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
     }
     // Teor da sentença
     if(etapaNova==='Sentença Proferida'){
       const teor=document.getElementById('m-teor').value;
-      const p=processos.find(x=>x.num===num);if(p){const upd={...p,teor_sentenca:teor};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+      const p=processos.find(x=>x.num===num);if(p){const upd={...p,teor_sentenca:teor};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
     }
     await verificarEncerramento(num);
     toast(modoMov==='novo'?'✅ Movimentação registrada!':'✅ Movimentação atualizada!');
@@ -3547,7 +3703,7 @@ async function salvarMov(){
 async function verificarEncerramento(num){
   const p=processos.find(x=>x.num===num);if(!p)return;if(p.etapa_atual!=='Sentença Proferida')return;
   const rec=alvaras.filter(a=>a.num_processo===num).reduce((s,a)=>s+nv(a.vlr_recebido),0);const hon=nv(p.vlr_honorario);
-  if(rec>=hon){const upd={...p,etapa_atual:'Encerrado'};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);toast('🎉 Processo encerrado!');}
+  if(rec>=hon){const upd={...p,etapa_atual:'Encerrado'};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);toast('🎉 Processo encerrado!');}
 }
 
 async function reverterParaEtapaAnterior(num){
@@ -3556,7 +3712,7 @@ async function reverterParaEtapaAnterior(num){
   const novaEtapa=movEtapas.length>0?movEtapas[0].etapa_nova:'Apresentar Proposta de Honorários';
   const novoPrazo=movEtapas.length>0?movEtapas[0].data_limite||'':'';
   const upd={...p,etapa_atual:novaEtapa,data_limite_etapa_atual:novoPrazo};
-  const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:U${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+  const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
 }
 
 // ─── SALVAR ALVARÁ ────────────────────────────────────────────────────────────
@@ -3607,10 +3763,10 @@ function confirmarExcluirMov(idx){
       if(m.tipo==='Mudança de Etapa')await reverterParaEtapaAnterior(m.num_processo);
       if(m.tipo==='Diligência'){
         const p=processos.find(x=>x.num===m.num_processo);
-        if(p){const upd={...p,em_diligencia:'FALSE'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:U${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+        if(p){const upd={...p,em_diligencia:'FALSE'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
       }
       const p=processos.find(x=>x.num===m.num_processo);
-      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(a=>a.num_processo===p.num).reduce((s,a)=>s+nv(a.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){const upd={...p,etapa_atual:'Sentença Proferida'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:U${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
+      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(a=>a.num_processo===p.num).reduce((s,a)=>s+nv(a.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){const upd={...p,etapa_atual:'Sentença Proferida'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
       renderTudo();toast('✅ Movimentação excluída!');
     }catch(e){toast('❌ '+e.message,'error');}
   });
@@ -3623,7 +3779,7 @@ function confirmarExcluirAlvara(idx){
       const rn=await encontrarLinha('alvaras','id',a.id,HDR_A);if(rn<0)throw new Error('Não encontrado.');
       await deletarLinha('alvaras',rn);alvaras.splice(idx,1);
       const p=processos.find(x=>x.num===a.num_processo);
-      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(x=>x.num_processo===p.num).reduce((s,x)=>s+nv(x.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){const upd={...p,etapa_atual:'Sentença Proferida'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:U${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);toast('⚠ Processo reaberto: saldo pendente.');}}
+      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(x=>x.num_processo===p.num).reduce((s,x)=>s+nv(x.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){const upd={...p,etapa_atual:'Sentença Proferida'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);toast('⚠ Processo reaberto: saldo pendente.');}}
       renderTudo();toast('✅ Alvará excluído!');
     }catch(e){toast('❌ '+e.message,'error');}
   });
