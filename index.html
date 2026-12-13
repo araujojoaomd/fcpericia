@@ -1867,8 +1867,9 @@ function _pill(txt,bg,fg){return `<span style="font-size:10px;font-weight:700;pa
 function esteiraBadgePre(p){
   const s=_norm(p.preanalise_status);
   if(s==='pronta'||s==='concluida'||s==='concluída')return _pill('✓ Pré-análise','#dcfce7','#166534');
-  if(s==='erro')return _pill('⚠ Pré-análise','#fee2e2','#991b1b');
-  return _pill('Pré-análise pendente','#f1f5f9','#475569');
+  if(s==='erro')return _pill('⚠ Pré-análise (erro)','#fee2e2','#991b1b');
+  if(s==='sem_autos')return _pill('Sem autos na pasta','#fee2e2','#991b1b');
+  return _pill('Aguardando pré-análise','#f1f5f9','#475569');
 }
 function esteiraBadgeDig(p){
   const s=_norm(p.dig_status);
@@ -1918,17 +1919,27 @@ const CAD_FILTROS=[
   {k:'todos',label:'Todos'},
   {k:'a_distribuir',label:'A distribuir'},
   {k:'distribuido',label:'Distribuído'},
-  {k:'em_pre',label:'Em pré-análise'},
+  {k:'sem_autos',label:'Sem autos'},
+  {k:'aguardando_pre',label:'Aguardando pré-análise'},
   {k:'aguardando',label:'Aguardando confirmação'}
 ];
+// Situação da pré-análise para processos da esteira ainda não concluídos: null (não se aplica), 'pronta', 'sem_autos' (sem PDF na pasta) ou 'aguardando'
+function preCat(p){
+  if(!naEsteira(p)||esteiraFase(p)==='concluida')return null;
+  const s=_norm(p.preanalise_status);
+  if(['pronta','concluida','concluída'].includes(s))return 'pronta';
+  if(s==='sem_autos')return 'sem_autos';
+  return 'aguardando'; // pendente / vazio / rodando / erro → ainda aguardando a pré-análise rodar
+}
 function cadPredicado(k,p){
   const perito=String(p.perito_assistente||'').trim();
   if(k==='todos')return true;
   if(k==='aguardando')return cadAguardando(p);
-  if(cadAguardando(p))return false; // pré-cadastros só no filtro "aguardando"
+  if(cadAguardando(p))return false; // pré-cadastros só no filtro "aguardando confirmação"
   if(k==='a_distribuir')return !perito;
   if(k==='distribuido')return !!perito;
-  if(k==='em_pre')return naEsteira(p)&&esteiraFase(p)!=='concluida'&&!['pronta','concluida','concluída'].includes(_norm(p.preanalise_status));
+  if(k==='sem_autos')return preCat(p)==='sem_autos';
+  if(k==='aguardando_pre')return preCat(p)==='aguardando';
   return true;
 }
 function cadFiltrar(k){cadFiltro=k;cadRender();}
@@ -1957,7 +1968,10 @@ function cadRender(){
     if(cadAguardando(p))selos.push(_pill('⏳ Aguardando confirmação','#fef3c7','#92400e'));
     else{
       selos.push(d?_pill('✓ '+mlEsc(d),'#dcfce7','#166534'):_pill('⚠ A distribuir','#fef9c3','#854d0e'));
-      if(cadPredicado('em_pre',p))selos.push(_pill('Em pré-análise','#f1f5f9','#475569'));
+      const pc=preCat(p);
+      if(pc==='sem_autos')selos.push(_pill('Sem autos na pasta','#fee2e2','#991b1b'));
+      else if(pc==='aguardando')selos.push(_pill('Aguardando pré-análise','#f1f5f9','#475569'));
+      else if(pc==='pronta')selos.push(_pill('✓ Pré-análise','#dcfce7','#166534'));
     }
     return `<div style="display:flex;gap:10px;align-items:center;padding:11px 13px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);margin-bottom:8px">
       <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13px;display:block">${mlEsc(p.autor||'(sem autor)')}</span>
@@ -2044,7 +2058,7 @@ function pasepPrePainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';
   const s=_norm(p.preanalise_status),fase=esteiraFase(p);
   const pronto=['pronta','concluida','concluída'].includes(s);
-  const statusTxt=pronto?'pronta':(s==='erro'?'erro':(fase==='concluida'?'não aplicável (laudo já apresentado)':'pendente'));
+  const statusTxt=pronto?'pronta':(s==='erro'?'erro':(fase==='concluida'?'não aplicável (laudo já apresentado)':(s==='sem_autos'?'sem autos na pasta — suba os autos':'aguardando pré-análise')));
   return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
     <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Pré-análise</div>
     ${fase==='concluida'?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:6px">✓ Processo já em “${mlEsc(p.etapa_atual)}”.</div>`:''}
@@ -2093,6 +2107,15 @@ async function digSetUrgencia(num,on){
   try{await salvarProcessoCampos(num,{dig_urgencia:on?'urgente':''});toast(on?'⚡ Marcado como urgente':'Urgência removida');}
   catch(e){toast('❌ '+e.message,'error');}
 }
+// Grava sem_autos/pendente conforme os autos estejam ou não na pasta. Não toca em pronta/erro/rodando. Retorna true se mudou.
+async function preMarcarAutos(num,temAutos){
+  const p=processos.find(x=>x.num===num);if(!p)return false;
+  const st=_norm(p.preanalise_status);
+  if(['pronta','concluida','concluída','erro','rodando'].includes(st))return false;
+  const novo=temAutos?'pendente':'sem_autos';
+  if(st===novo)return false;
+  try{await salvarProcessoCampos(num,{preanalise_status:novo});return true;}catch(e){return false;}
+}
 
 async function pasepRenderEtapa(force){
   pasepRenderSteps();
@@ -2113,6 +2136,11 @@ async function pasepRenderEtapa(force){
     const listas=[];for(const pa of e.pastas)listas.push(await pasepArquivosDe(c,pa.sub));
     if(req!==pasepReq)return;
     box.innerHTML=topo+e.pastas.map((pa,i)=>pasepBlocoPasta(pa,listas[i],c,i)).join('');
+    if(e.k==='preanalise'){ // detecta se os autos já estão na pasta e grava sem_autos/pendente
+      const ai=e.pastas.findIndex(pa=>pa.sub===PASEP_SUB.autos);
+      const temAutos=ai>=0&&!!(listas[ai]&&listas[ai].length);
+      preMarcarAutos(num,temAutos).then(ch=>{if(ch&&pasepNum===num&&pasepEtapa==='preanalise')pasepRenderEtapa();});
+    }
   }catch(err){if(req===pasepReq)box.innerHTML=topo+`<div class="ps-vazio" style="color:var(--red)">Não foi possível ler a pasta: ${mlEsc(err.message)}</div>`;}
 }
 
