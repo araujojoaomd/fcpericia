@@ -49,6 +49,9 @@ body{font-family:'DM Sans',sans-serif;background:#f0f4f8;color:var(--text);min-h
 .ps-step.on .ps-step-n{background:var(--blue);color:#fff}
 .ps-step-t{font-size:12.5px;font-weight:700;color:var(--text)}
 .ps-step-s{font-size:10.5px;color:var(--muted)}
+.ps-subtab{padding:9px 15px;border:1.5px solid var(--gray3);border-radius:10px;background:var(--white);cursor:pointer;font-family:inherit;font-size:12.5px;font-weight:700;color:var(--muted)}
+.ps-subtab:hover{border-color:var(--blue-l)}
+.ps-subtab.on{border-color:var(--blue);background:#eff6ff;color:var(--blue)}
 .ps-pasta{border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:12px}
 .ps-pasta-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
 .ps-pasta-t{font-weight:700;font-size:13px;flex:1}
@@ -348,13 +351,29 @@ tbody tr:nth-child(even){background:#fafafa}
         <!-- Estado 1: lista de processos PASEP -->
         <div id="pasep-busca">
           <div class="topbar">
-            <div><div class="page-title">Esteira de Automação</div><p class="page-sub" style="margin:2px 0 0">Os processos com perito assistente João Marcelo entram automaticamente. Fluxo: 1 Pré-análise · 2 Digitação · 3 Cálculo · 4 Modelos. A fila é ordenada pelo prazo do laudo.</p></div>
-            <button class="primary-btn btn-blue" onclick="esteiraAbrirChamar()">+ Chamar processo pra esteira</button>
+            <div><div class="page-title">Esteira de Automação</div><p class="page-sub" style="margin:2px 0 0">Da entrada à entrega do laudo. Os processos com perito assistente João Marcelo entram na automação sozinhos.</p></div>
           </div>
-          <div class="card">
+          <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
+            <button id="pstab-cadastro" class="ps-subtab" onclick="pasepSubTab('cadastro')">① Cadastro &amp; Distribuição</button>
+            <button id="pstab-fila" class="ps-subtab" onclick="pasepSubTab('fila')">② Em automação (fila)</button>
+          </div>
+          <!-- SUB-ABA: Cadastro & Distribuição (todos os processos) -->
+          <div id="pasep-cadastro" class="card">
+            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+              <input class="filter-input" id="cad-q" placeholder="Buscar número, autor, réu, perito..." oninput="cadRender()" style="flex:1;min-width:220px">
+              <span id="cad-count" style="font-size:11.5px;color:var(--muted)"></span>
+              <button class="primary-btn btn-blue" onclick="abrirModalProcesso('novo')">+ Novo Processo</button>
+              <button class="act-btn act-gray" disabled title="Cadastro por PDF com pré-cadastro noturno entra na Fase 2" style="opacity:.6;cursor:not-allowed">+ Cadastrar por PDF (em breve)</button>
+            </div>
+            <div id="cad-scope" style="font-size:11px;color:var(--muted);margin:2px 0 12px"></div>
+            <div id="cad-lista" style="max-height:60vh;overflow:auto"></div>
+          </div>
+          <!-- SUB-ABA: Em automação (fila da esteira) -->
+          <div id="pasep-fila" class="card" style="display:none">
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
               <input class="filter-input" id="pasep-q" placeholder="Buscar número, autor, réu..." oninput="pasepRenderBusca()" style="flex:1;min-width:220px">
               <span id="pasep-count" style="font-size:11.5px;color:var(--muted)"></span>
+              <button class="primary-btn btn-blue" onclick="esteiraAbrirChamar()">+ Chamar processo pra esteira</button>
             </div>
             <div id="pasep-scope" style="font-size:11px;color:var(--muted);margin:2px 0 12px"></div>
             <div id="pasep-reslist" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto"></div>
@@ -1760,7 +1779,7 @@ const PASEP_ETAPAS=[
   {k:'modelos',n:4,t:'Modelos de documento',s:'Laudo, quesitos e peças',pastas:[
     {sub:'',desc:'Peças finais na raiz da pasta do processo (laudo, apêndices, quesitos, petições). Para anexar uma peça final, use “+ Anexo” na tela de Processos.',envio:false}]}
 ];
-let pasepNum='',pasepEtapa='preanalise',pasepReq=0;
+let pasepNum='',pasepEtapa='preanalise',pasepReq=0,pasepSub='cadastro';
 const pasepCache={}; // num -> {proc, subs:{nome:id}, arquivos:{nome:[...]}}
 
 function ehPasep(p){return String(p.assunto||'').trim().toUpperCase()==='PASEP';}
@@ -1834,6 +1853,7 @@ function pasepRenderBusca(){
       <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}${p.data_limite_etapa_atual?' · prazo '+mlEsc(p.data_limite_etapa_atual):''}</span>
       <span style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${etapaBadge(p.etapa_atual)}${esteiraAutoBadges(p)}</span></span>
       <span style="font-size:12px;font-weight:700;color:var(--blue);flex-shrink:0">Abrir →</span></button>`).join('');
+  cadRender(); // mantém o board de Cadastro & Distribuição em sincronia
 }
 // Badges de status (pré-análise e digitação) para a lista da esteira
 function _pill(txt,bg,fg){return `<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap">${txt}</span>`;}
@@ -1884,6 +1904,40 @@ function esteiraRemover(num){
     catch(e){toast('❌ '+e.message,'error');}
   });
 }
+// Sub-abas da Esteira: ① Cadastro & Distribuição (todos) · ② Em automação (fila)
+function pasepSubTab(s){
+  pasepSub=s;
+  const cad=document.getElementById('pasep-cadastro'),fila=document.getElementById('pasep-fila');
+  const bc=document.getElementById('pstab-cadastro'),bf=document.getElementById('pstab-fila');
+  if(cad)cad.style.display=s==='cadastro'?'':'none';
+  if(fila)fila.style.display=s==='fila'?'':'none';
+  if(bc)bc.classList.toggle('on',s==='cadastro');
+  if(bf)bf.classList.toggle('on',s==='fila');
+  if(s==='cadastro')cadRender();else pasepRenderBusca();
+}
+// Board de Cadastro & Distribuição: TODOS os processos, com selo de distribuição (perito assistente ou não)
+function cadRender(){
+  const box=document.getElementById('cad-lista');if(!box)return;
+  const q=_norm((document.getElementById('cad-q')||{value:''}).value);
+  const dist=p=>String(p.perito_assistente||'').trim();
+  const todos=processos.filter(p=>!/cancel/i.test(p.etapa_atual||''));
+  const lista=todos.filter(p=>!q||_norm([p.num,p.autor,p.reu,p.perito_assistente].join(' ')).includes(q))
+    .sort((a,b)=>(dist(a)?1:0)-(dist(b)?1:0)||String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
+  const semPerito=todos.filter(p=>!dist(p)).length;
+  const sc=document.getElementById('cad-scope');
+  if(sc)sc.innerHTML='Todos os processos cadastrados (exceto cancelados). <b style="color:#b45309">'+semPerito+'</b> a distribuir (sem perito assistente). Distribua na ficha — os do João entram na automação sozinhos.';
+  const ct=document.getElementById('cad-count');if(ct)ct.textContent=lista.length+' de '+todos.length;
+  if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo cadastrado.</div>';return;}
+  box.innerHTML=lista.map(p=>{
+    const d=dist(p);
+    const badge=d?_pill('✓ '+mlEsc(d),'#dcfce7','#166534'):_pill('⚠ A distribuir','#fef9c3','#854d0e');
+    return `<div style="display:flex;gap:10px;align-items:center;padding:11px 13px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);margin-bottom:8px">
+      <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13px;display:block">${mlEsc(p.autor||'(sem autor)')}</span>
+      <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}</span>
+      <span style="display:inline-flex;gap:5px;flex-wrap:wrap;margin-top:6px">${etapaBadge(p.etapa_atual)}${badge}</span></span>
+      <button class="act-btn ${d?'act-gray':'act-blue'}" onclick="abrirModalProcesso('editar','${pasepAttr(p.num)}')">${d?'Ficha':'Distribuir'}</button></div>`;
+  }).join('');
+}
 
 function abrirPasep(num,etapa){
   switchTab('pasep');
@@ -1892,7 +1946,7 @@ function abrirPasep(num,etapa){
     if(pasepNum){busca.style.display='none';caso.style.display='block';return;}
     num='';
   }
-  if(!num){pasepNum='';caso.style.display='none';busca.style.display='block';pasepRenderBusca();return;}
+  if(!num){pasepNum='';caso.style.display='none';busca.style.display='block';pasepSubTab(pasepSub);return;}
   const p=processos.find(x=>x.num===num);
   if(!p){toast('Processo não encontrado.','warn');return;}
   if(pasepNum!==num)delete pasepCache[num];
