@@ -300,6 +300,7 @@ tbody tr:nth-child(even){background:#fafafa}
     <button class="nav-btn" data-tab="relatorios" onclick="switchTab('relatorios')"><span>▤</span> Relatórios</button>
     <button class="nav-btn" data-tab="config" onclick="switchTab('config')"><span>⚙</span> Tabelas de Cadastro</button>
     <div class="nav-sec">Processos PASEP</div>
+    <button class="nav-btn sub" data-tab="cadastro" onclick="abrirCadastro()"><span>➕</span> Cadastro e Distribuição</button>
     <button class="nav-btn sub" data-tab="pasep" onclick="abrirPasep()"><span>⚙</span> Esteira de Automação</button>
     <button class="nav-btn sub" data-tab="motor" onclick="abrirMotor()"><span>∑</span> Calculadora do PASEP</button>
     <button class="nav-btn sub" data-tab="modelos" onclick="switchTab('modelos');mlCarregarPastaModelos()"><span>❏</span> Modelos de Documentos</button>
@@ -347,33 +348,36 @@ tbody tr:nth-child(even){background:#fafafa}
         </div>
       </div>
 
+      <div id="tab-cadastro" class="tab-content" style="display:none">
+        <div class="topbar">
+          <div><div class="page-title">Cadastro e Distribuição</div><p class="page-sub" style="margin:2px 0 0">Todos os processos e sua situação de distribuição. Distribua definindo o perito assistente — os do João Marcelo entram na automação sozinhos.</p></div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="primary-btn btn-blue" onclick="abrirModalProcesso('novo')">+ Novo Processo</button>
+            <button class="act-btn act-gray" disabled title="Cadastro por PDF com pré-cadastro noturno entra na Fase 2" style="opacity:.6;cursor:not-allowed">+ Cadastrar por PDF (em breve)</button>
+          </div>
+        </div>
+        <div class="card">
+          <div id="cad-filtros" style="display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px"></div>
+          <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+            <input class="filter-input" id="cad-q" placeholder="Buscar número, autor, réu, perito..." oninput="cadRender()" style="flex:1;min-width:220px">
+            <span id="cad-count" style="font-size:11.5px;color:var(--muted)"></span>
+          </div>
+          <div id="cad-scope" style="font-size:11px;color:var(--muted);margin:2px 0 12px"></div>
+          <div id="cad-lista" style="max-height:62vh;overflow:auto"></div>
+        </div>
+      </div>
+
       <div id="tab-pasep" class="tab-content" style="display:none">
         <!-- Estado 1: lista de processos PASEP -->
         <div id="pasep-busca">
           <div class="topbar">
-            <div><div class="page-title">Esteira de Automação</div><p class="page-sub" style="margin:2px 0 0">Da entrada à entrega do laudo. Os processos com perito assistente João Marcelo entram na automação sozinhos.</p></div>
+            <div><div class="page-title">Esteira de Automação</div><p class="page-sub" style="margin:2px 0 0">A fila dos seus processos em automação, ordenada pelo prazo do laudo (urgentes primeiro). O cadastro e a distribuição ficam na seção “Cadastro e Distribuição”.</p></div>
+            <button class="primary-btn btn-blue" onclick="esteiraAbrirChamar()">+ Chamar processo pra esteira</button>
           </div>
-          <div style="display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-            <button id="pstab-cadastro" class="ps-subtab" onclick="pasepSubTab('cadastro')">① Cadastro &amp; Distribuição</button>
-            <button id="pstab-fila" class="ps-subtab" onclick="pasepSubTab('fila')">② Em automação (fila)</button>
-          </div>
-          <!-- SUB-ABA: Cadastro & Distribuição (todos os processos) -->
-          <div id="pasep-cadastro" class="card">
-            <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
-              <input class="filter-input" id="cad-q" placeholder="Buscar número, autor, réu, perito..." oninput="cadRender()" style="flex:1;min-width:220px">
-              <span id="cad-count" style="font-size:11.5px;color:var(--muted)"></span>
-              <button class="primary-btn btn-blue" onclick="abrirModalProcesso('novo')">+ Novo Processo</button>
-              <button class="act-btn act-gray" disabled title="Cadastro por PDF com pré-cadastro noturno entra na Fase 2" style="opacity:.6;cursor:not-allowed">+ Cadastrar por PDF (em breve)</button>
-            </div>
-            <div id="cad-scope" style="font-size:11px;color:var(--muted);margin:2px 0 12px"></div>
-            <div id="cad-lista" style="max-height:60vh;overflow:auto"></div>
-          </div>
-          <!-- SUB-ABA: Em automação (fila da esteira) -->
-          <div id="pasep-fila" class="card" style="display:none">
+          <div class="card">
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
               <input class="filter-input" id="pasep-q" placeholder="Buscar número, autor, réu..." oninput="pasepRenderBusca()" style="flex:1;min-width:220px">
               <span id="pasep-count" style="font-size:11.5px;color:var(--muted)"></span>
-              <button class="primary-btn btn-blue" onclick="esteiraAbrirChamar()">+ Chamar processo pra esteira</button>
             </div>
             <div id="pasep-scope" style="font-size:11px;color:var(--muted);margin:2px 0 12px"></div>
             <div id="pasep-reslist" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto"></div>
@@ -1090,7 +1094,8 @@ const BASE_URL=`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}`;
 const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","adv_reu","vlr_causa","gratuidade","data_nomeacao","vlr_honorario","perito_assistente","etapa_atual","data_limite_etapa_atual","em_diligencia","vlr_proposta","tribunal","teor_sentenca","motivo_cancelamento",
   /* Esteira de Automação (Fase 1) */ "esteira_status",
   /* Pré-análise */ "preanalise_status","preanalise_data","preanalise_folhas","preanalise_resumo","preanalise_alertas","preanalise_link",
-  /* Digitação */ "dig_status","dig_estagiario","dig_urgencia","dig_enviado_em","dig_devolvido_em","dig_planilha_link"];
+  /* Digitação */ "dig_status","dig_responsavel","dig_urgencia","dig_disponibilizado_em","dig_devolvido_em","dig_planilha_link",
+  /* Cadastro (append no fim p/ não deslocar colunas já existentes) */ "cadastro_status"];
 const HDR_M=["id","num_processo","tipo","etapa_nova","observacao","data_registro","tem_prazo","data_intimacao","prazo_dias","data_limite","data_inicio_diligencia","data_fim_diligencia","dias_diligencia"];
 const HDR_A=["id","num_processo","perc_alvara","vlr_recebido","data_recebimento","observacao","transferido_pa","data_transferencia","perc_imposto","perc_repasse_pa"];
 const HDR_T=["id","assunto","tese","ativo"];
@@ -1359,7 +1364,7 @@ async function carregarDados(){
 function aplicarFiltroGlobal(){perfilAtual=document.getElementById('perfilSelect').value;renderTudo();}
 function processosFiltradosPorPerfil(){return perfilAtual?processos.filter(p=>p.perito_assistente===perfilAtual):processos;}
 function switchTab(tab){document.querySelectorAll('.tab-content').forEach(el=>el.style.display='none');document.querySelectorAll('.nav-btn').forEach(el=>el.classList.remove('active'));document.getElementById('tab-'+tab).style.display='block';document.querySelector(`[data-tab="${tab}"]`).classList.add('active');}
-function renderTudo(){renderDashboard();renderTarefas();renderProcessos();renderMovimentacoes();renderAlvaras();renderConfig();popularFiltros();popularPerfilSelect();popularRelFiltro();renderRelatorios();renderAndamentoTJSE();motorRenderBusca();pasepRenderBusca();}
+function renderTudo(){renderDashboard();renderTarefas();renderProcessos();renderMovimentacoes();renderAlvaras();renderConfig();popularFiltros();popularPerfilSelect();popularRelFiltro();renderRelatorios();renderAndamentoTJSE();motorRenderBusca();pasepRenderBusca();cadRender();}
 // ─── ANDAMENTO TJSE (leitura do Monitor) ──────────────────────────────────────
 function tjseParseData(s){
   s=String(s||'').trim();if(!s)return 0;
@@ -1779,7 +1784,7 @@ const PASEP_ETAPAS=[
   {k:'modelos',n:4,t:'Modelos de documento',s:'Laudo, quesitos e peças',pastas:[
     {sub:'',desc:'Peças finais na raiz da pasta do processo (laudo, apêndices, quesitos, petições). Para anexar uma peça final, use “+ Anexo” na tela de Processos.',envio:false}]}
 ];
-let pasepNum='',pasepEtapa='preanalise',pasepReq=0,pasepSub='cadastro';
+let pasepNum='',pasepEtapa='preanalise',pasepReq=0;
 const pasepCache={}; // num -> {proc, subs:{nome:id}, arquivos:{nome:[...]}}
 
 function ehPasep(p){return String(p.assunto||'').trim().toUpperCase()==='PASEP';}
@@ -1790,8 +1795,11 @@ function pasepAttr(s){return String(s||'').replace(/\\/g,'\\\\').replace(/'/g,"\
 const _norm=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
 // Processo cujo perito assistente casa com o dono da esteira
 function peritoDaEsteira(p){return _norm(p.perito_assistente).includes(ESTEIRA_PERITO);}
+// Pré-cadastro (por PDF) ainda não confirmado — não é processo "de verdade" ainda
+function cadAguardando(p){const s=_norm(p.cadastro_status);return s==='aguardando'||s==='pre_cadastro'||s==='pré_cadastro';}
 // Está na esteira? 'removido' tira; 'na esteira'/'concluido' força entrada (override manual); vazio = regra automática (perito)
 function naEsteira(p){
+  if(cadAguardando(p))return false; // pré-cadastro não confirmado não entra na automação
   const st=_norm(p.esteira_status);
   if(st==='removido'||st==='fora')return false;
   if(st==='na esteira'||st==='concluido'||st==='concluído')return true;
@@ -1853,7 +1861,6 @@ function pasepRenderBusca(){
       <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}${p.data_limite_etapa_atual?' · prazo '+mlEsc(p.data_limite_etapa_atual):''}</span>
       <span style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${etapaBadge(p.etapa_atual)}${esteiraAutoBadges(p)}</span></span>
       <span style="font-size:12px;font-weight:700;color:var(--blue);flex-shrink:0">Abrir →</span></button>`).join('');
-  cadRender(); // mantém o board de Cadastro & Distribuição em sincronia
 }
 // Badges de status (pré-análise e digitação) para a lista da esteira
 function _pill(txt,bg,fg){return `<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;background:${bg};color:${fg};white-space:nowrap">${txt}</span>`;}
@@ -1867,7 +1874,8 @@ function esteiraBadgeDig(p){
   const s=_norm(p.dig_status);
   if(s==='conferido')return _pill('✓ Digitação conferida','#dcfce7','#166534');
   if(s==='devolvido')return _pill('Digitação devolvida','#dbeafe','#1e40af');
-  if(s==='enviado')return _pill('Enviado p/ digitação','#fef9c3','#854d0e');
+  if(s==='em digitacao')return _pill('Em digitação'+(p.dig_responsavel?' · '+mlEsc(p.dig_responsavel):''),'#dbeafe','#1e40af');
+  if(s==='disponivel')return _pill('Disponível p/ digitação','#fef9c3','#854d0e');
   if(s==='a digitar')return _pill('A digitar','#f1f5f9','#475569');
   return _pill('Digitação —','#f1f5f9','#94a3b8');
 }
@@ -1904,37 +1912,57 @@ function esteiraRemover(num){
     catch(e){toast('❌ '+e.message,'error');}
   });
 }
-// Sub-abas da Esteira: ① Cadastro & Distribuição (todos) · ② Em automação (fila)
-function pasepSubTab(s){
-  pasepSub=s;
-  const cad=document.getElementById('pasep-cadastro'),fila=document.getElementById('pasep-fila');
-  const bc=document.getElementById('pstab-cadastro'),bf=document.getElementById('pstab-fila');
-  if(cad)cad.style.display=s==='cadastro'?'':'none';
-  if(fila)fila.style.display=s==='fila'?'':'none';
-  if(bc)bc.classList.toggle('on',s==='cadastro');
-  if(bf)bf.classList.toggle('on',s==='fila');
-  if(s==='cadastro')cadRender();else pasepRenderBusca();
+// ─── CADASTRO & DISTRIBUIÇÃO (seção própria no menu) ──────────────────────────
+let cadFiltro='todos';
+const CAD_FILTROS=[
+  {k:'todos',label:'Todos'},
+  {k:'a_distribuir',label:'A distribuir'},
+  {k:'distribuido',label:'Distribuído'},
+  {k:'em_pre',label:'Em pré-análise'},
+  {k:'aguardando',label:'Aguardando confirmação'}
+];
+function cadPredicado(k,p){
+  const perito=String(p.perito_assistente||'').trim();
+  if(k==='todos')return true;
+  if(k==='aguardando')return cadAguardando(p);
+  if(cadAguardando(p))return false; // pré-cadastros só no filtro "aguardando"
+  if(k==='a_distribuir')return !perito;
+  if(k==='distribuido')return !!perito;
+  if(k==='em_pre')return naEsteira(p)&&esteiraFase(p)!=='concluida'&&!['pronta','concluida','concluída'].includes(_norm(p.preanalise_status));
+  return true;
 }
-// Board de Cadastro & Distribuição: TODOS os processos, com selo de distribuição (perito assistente ou não)
+function cadFiltrar(k){cadFiltro=k;cadRender();}
+function abrirCadastro(){switchTab('cadastro');cadRender();}
+// Board de Cadastro & Distribuição: TODOS os processos, com filtros e selo de distribuição
 function cadRender(){
   const box=document.getElementById('cad-lista');if(!box)return;
   const q=_norm((document.getElementById('cad-q')||{value:''}).value);
   const dist=p=>String(p.perito_assistente||'').trim();
-  const todos=processos.filter(p=>!/cancel/i.test(p.etapa_atual||''));
-  const lista=todos.filter(p=>!q||_norm([p.num,p.autor,p.reu,p.perito_assistente].join(' ')).includes(q))
+  const base=processos.filter(p=>!/cancel/i.test(p.etapa_atual||''));
+  const fbox=document.getElementById('cad-filtros');
+  if(fbox)fbox.innerHTML=CAD_FILTROS.map(f=>{
+    const n=base.filter(p=>cadPredicado(f.k,p)).length;
+    return `<button class="ps-subtab${cadFiltro===f.k?' on':''}" onclick="cadFiltrar('${f.k}')">${f.label} <span style="opacity:.65">${n}</span></button>`;
+  }).join('');
+  const lista=base.filter(p=>cadPredicado(cadFiltro,p))
+    .filter(p=>!q||_norm([p.num,p.autor,p.reu,p.perito_assistente].join(' ')).includes(q))
     .sort((a,b)=>(dist(a)?1:0)-(dist(b)?1:0)||String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
-  const semPerito=todos.filter(p=>!dist(p)).length;
+  const semPerito=base.filter(p=>!dist(p)&&!cadAguardando(p)).length;
   const sc=document.getElementById('cad-scope');
   if(sc)sc.innerHTML='Todos os processos cadastrados (exceto cancelados). <b style="color:#b45309">'+semPerito+'</b> a distribuir (sem perito assistente). Distribua na ficha — os do João entram na automação sozinhos.';
-  const ct=document.getElementById('cad-count');if(ct)ct.textContent=lista.length+' de '+todos.length;
-  if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo cadastrado.</div>';return;}
+  const ct=document.getElementById('cad-count');if(ct)ct.textContent=lista.length+' processo(s)';
+  if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo neste filtro.</div>';return;}
   box.innerHTML=lista.map(p=>{
-    const d=dist(p);
-    const badge=d?_pill('✓ '+mlEsc(d),'#dcfce7','#166534'):_pill('⚠ A distribuir','#fef9c3','#854d0e');
+    const d=dist(p),selos=[];
+    if(cadAguardando(p))selos.push(_pill('⏳ Aguardando confirmação','#fef3c7','#92400e'));
+    else{
+      selos.push(d?_pill('✓ '+mlEsc(d),'#dcfce7','#166534'):_pill('⚠ A distribuir','#fef9c3','#854d0e'));
+      if(cadPredicado('em_pre',p))selos.push(_pill('Em pré-análise','#f1f5f9','#475569'));
+    }
     return `<div style="display:flex;gap:10px;align-items:center;padding:11px 13px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);margin-bottom:8px">
       <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13px;display:block">${mlEsc(p.autor||'(sem autor)')}</span>
       <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}</span>
-      <span style="display:inline-flex;gap:5px;flex-wrap:wrap;margin-top:6px">${etapaBadge(p.etapa_atual)}${badge}</span></span>
+      <span style="display:inline-flex;gap:5px;flex-wrap:wrap;margin-top:6px">${etapaBadge(p.etapa_atual)}${selos.join('')}</span></span>
       <button class="act-btn ${d?'act-gray':'act-blue'}" onclick="abrirModalProcesso('editar','${pasepAttr(p.num)}')">${d?'Ficha':'Distribuir'}</button></div>`;
   }).join('');
 }
@@ -1946,7 +1974,7 @@ function abrirPasep(num,etapa){
     if(pasepNum){busca.style.display='none';caso.style.display='block';return;}
     num='';
   }
-  if(!num){pasepNum='';caso.style.display='none';busca.style.display='block';pasepSubTab(pasepSub);return;}
+  if(!num){pasepNum='';caso.style.display='none';busca.style.display='block';pasepRenderBusca();return;}
   const p=processos.find(x=>x.num===num);
   if(!p){toast('Processo não encontrado.','warn');return;}
   if(pasepNum!==num)delete pasepCache[num];
@@ -2029,47 +2057,40 @@ function pasepPrePainel(num){
   </div>`;
 }
 
-// ─── Painel de CONTROLE DA DIGITAÇÃO (dentro do sistema; interface do estagiário é a Fase 2) ──
+// ─── Painel de CONTROLE DA DIGITAÇÃO (João libera; o responsável se atribui — interface dele é a Fase 2) ──
 function pasepDigPainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';
   const st=_norm(p.dig_status),n=pasepAttr(num),fase=esteiraFase(p);
-  const steps=[['a digitar','A digitar'],['enviado','Enviado'],['devolvido','Devolvido'],['conferido','Conferido']];
+  const steps=[['a digitar','A digitar'],['disponivel','Disponível'],['em digitacao','Em digitação'],['devolvido','Devolvido'],['conferido','Conferido']];
   const pills=steps.map(([k,lab])=>`<button class="act-btn ${st===k?'act-blue':'act-gray'}" style="${st===k?'':'opacity:.75'}" onclick="digSetStatus('${n}','${k}')">${lab}</button>`).join('');
-  const urg=_norm(p.dig_urgencia)==='urgente';
+  const urg=_norm(p.dig_urgencia)==='urgente',resp=String(p.dig_responsavel||'').trim();
   const concl=fase==='concluida'?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:9px">✓ Processo já em “${mlEsc(p.etapa_atual)}” — a automação consta concluída. Os controles abaixo seguem editáveis, se precisar ajustar.</div>`:'';
   const preOk=['pronta','concluida','concluída'].includes(_norm(p.preanalise_status));
-  const gate=(concl||preOk)?'':'<div style="font-size:11px;color:#854d0e;background:#fef9c3;border-radius:7px;padding:6px 9px;margin-bottom:9px">⚠ A pré-análise ainda não foi registrada. Normalmente o envio pro estagiário vem depois dela — é ela que aponta as folhas das microfichas e dos extratos.</div>';
+  const gate=(concl||preOk)?'':'<div style="font-size:11px;color:#854d0e;background:#fef9c3;border-radius:7px;padding:6px 9px;margin-bottom:9px">⚠ A pré-análise ainda não foi registrada. Normalmente o processo só é disponibilizado pra digitação depois dela — é ela que aponta as folhas das microfichas e dos extratos.</div>';
   return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
     <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Controle da digitação</div>
     ${concl}${gate}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${pills}</div>
-    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
-      <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:3px">Estagiário</label>
-        <input class="filter-input" id="dig-estag" value="${String(p.dig_estagiario||'').replace(/"/g,'&quot;')}" placeholder="nome" style="min-width:170px"></div>
-      <button class="act-btn act-gray" onclick="digSetEstagiario('${n}')">Salvar estagiário</button>
+    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
+      <div style="font-size:12px;color:var(--muted)">Responsável pela digitação: <b style="color:var(--text)">${resp?mlEsc(resp):'— (o próprio responsável se atribui)'}</b></div>
       <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" ${urg?'checked':''} onchange="digSetUrgencia('${n}',this.checked)"> Urgente (fura a fila)</label>
     </div>
     <div style="font-size:11px;color:var(--muted);margin-top:8px">
-      ${p.dig_enviado_em?'Enviado em <b>'+mlEsc(p.dig_enviado_em)+'</b>. ':''}${p.dig_devolvido_em?'Devolvido em <b>'+mlEsc(p.dig_devolvido_em)+'</b>. ':''}${p.data_limite_etapa_atual?'Prazo do laudo: <b>'+mlEsc(p.data_limite_etapa_atual)+'</b>.':''}
+      ${p.dig_disponibilizado_em?'Disponibilizado em <b>'+mlEsc(p.dig_disponibilizado_em)+'</b>. ':''}${p.dig_devolvido_em?'Devolvido em <b>'+mlEsc(p.dig_devolvido_em)+'</b>. ':''}${p.data_limite_etapa_atual?'Prazo do laudo: <b>'+mlEsc(p.data_limite_etapa_atual)+'</b>.':''}
     </div>
-    <div style="font-size:11px;color:var(--muted);margin-top:6px">A planilha devolvida fica na pasta “${mlEsc(PASEP_SUB.dig)}” abaixo. O envio por e-mail e a interface do estagiário entram na Fase 2.</div>
+    <div style="font-size:11px;color:var(--muted);margin-top:6px">Você não escolhe quem digita: ao marcar <b>Disponível</b>, o processo aparece para o responsável pegar e marcar pra si (a interface do responsável é a Fase 2). A planilha devolvida fica na pasta “${mlEsc(PASEP_SUB.dig)}” abaixo.</div>
   </div>`;
 }
 async function digSetStatus(num,status){
   const p=processos.find(x=>x.num===num);if(!p)return;
   const campos={dig_status:status},hoje=new Date().toISOString().slice(0,10);
-  if(status==='enviado'&&!p.dig_enviado_em)campos.dig_enviado_em=hoje;
+  if(status==='disponivel'&&!p.dig_disponibilizado_em)campos.dig_disponibilizado_em=hoje;
   if(status==='devolvido'&&!p.dig_devolvido_em)campos.dig_devolvido_em=hoje;
   try{toast('⏳ Salvando…');await salvarProcessoCampos(num,campos);toast('✅ Digitação: '+status);pasepRenderEtapa();}
   catch(e){toast('❌ '+e.message,'error');}
 }
 async function digSetUrgencia(num,on){
   try{await salvarProcessoCampos(num,{dig_urgencia:on?'urgente':''});toast(on?'⚡ Marcado como urgente':'Urgência removida');}
-  catch(e){toast('❌ '+e.message,'error');}
-}
-async function digSetEstagiario(num){
-  const v=(document.getElementById('dig-estag')||{value:''}).value.trim();
-  try{await salvarProcessoCampos(num,{dig_estagiario:v});toast('✅ Estagiário salvo');}
   catch(e){toast('❌ '+e.message,'error');}
 }
 
@@ -3709,7 +3730,9 @@ async function salvarProcesso(){
   }
   document.getElementById('f-num-aviso').style.display='none';
   const existente=modoProc==='editar'?processos.find(p=>p.num===num):null;
-  const obj={num,autor:document.getElementById('f-autor-proc').value,reu:document.getElementById('f-reu').value,assunto:document.getElementById('f-assunto').value,teses:getTesesProc().join(', '),vara:document.getElementById('f-vara-proc').value,juiz:document.getElementById('f-juiz').value,adv_autor:document.getElementById('f-adv-autor').value,adv_reu:document.getElementById('f-adv-reu').value,vlr_causa:document.getElementById('f-vlr-causa').value,gratuidade:boolStr(document.getElementById('f-gratuidade').checked),data_nomeacao:document.getElementById('f-data-nom').value,vlr_honorario:document.getElementById('f-vlr-hon').value,perito_assistente:document.getElementById('f-perito-ass').value,etapa_atual:modoProc==='novo'?'Apresentar Proposta de Honorários':(existente?.etapa_atual||'Apresentar Proposta de Honorários'),data_limite_etapa_atual:modoProc==='novo'?'':(existente?.data_limite_etapa_atual||''),em_diligencia:modoProc==='novo'?'FALSE':(existente?.em_diligencia||'FALSE'),vlr_proposta:document.getElementById('f-vlr-proposta').value,tribunal:document.getElementById('f-tribunal').value,teor_sentenca:document.getElementById('f-teor').value,motivo_cancelamento:existente?.motivo_cancelamento||''};
+  const core={num,autor:document.getElementById('f-autor-proc').value,reu:document.getElementById('f-reu').value,assunto:document.getElementById('f-assunto').value,teses:getTesesProc().join(', '),vara:document.getElementById('f-vara-proc').value,juiz:document.getElementById('f-juiz').value,adv_autor:document.getElementById('f-adv-autor').value,adv_reu:document.getElementById('f-adv-reu').value,vlr_causa:document.getElementById('f-vlr-causa').value,gratuidade:boolStr(document.getElementById('f-gratuidade').checked),data_nomeacao:document.getElementById('f-data-nom').value,vlr_honorario:document.getElementById('f-vlr-hon').value,perito_assistente:document.getElementById('f-perito-ass').value,etapa_atual:modoProc==='novo'?'Apresentar Proposta de Honorários':(existente?.etapa_atual||'Apresentar Proposta de Honorários'),data_limite_etapa_atual:modoProc==='novo'?'':(existente?.data_limite_etapa_atual||''),em_diligencia:modoProc==='novo'?'FALSE':(existente?.em_diligencia||'FALSE'),vlr_proposta:document.getElementById('f-vlr-proposta').value,tribunal:document.getElementById('f-tribunal').value,teor_sentenca:document.getElementById('f-teor').value,motivo_cancelamento:existente?.motivo_cancelamento||''};
+  // Preserva as colunas da esteira/digitação/pré-análise ao editar; no cadastro novo já deixa a pré-análise pendente
+  const obj=modoProc==='editar'?{...existente,...core}:{...core,preanalise_status:'pendente'};
   const btn=document.getElementById('btn-salvar-proc');btn.disabled=true;btn.textContent='⏳ Salvando...';
   try{
     if(modoProc==='novo'){await sheetsAppend(`processos!A:${COL_P}`,[objToRow(HDR_P,obj)]);processos.push(obj);toast('✅ Processo cadastrado!');}
