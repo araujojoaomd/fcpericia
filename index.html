@@ -1782,6 +1782,24 @@ function naEsteira(p){
 function processosEsteira(){return processos.filter(p=>naEsteira(p)&&!/cancel/i.test(p.etapa_atual||''));}
 // Prazo do laudo (data_limite_etapa_atual) → Date, para ordenar a fila por tempestividade
 function esteiraPrazo(p){const d=new Date(p.data_limite_etapa_atual);return isNaN(d)?Infinity:d.getTime();}
+// Situação da automação derivada da etapa_atual REAL do processo (pra não mostrar pendência onde não cabe)
+function esteiraFase(p){
+  const e=String(p.etapa_atual||'');
+  if(/cancel/i.test(e))return 'cancelado';
+  if(isBool(p.em_diligencia))return 'diligencia';
+  const idx=ETAPAS.indexOf(e);
+  if(idx>=0&&idx>=ETAPAS.indexOf('Laudo Pericial Apresentado'))return 'concluida'; // laudo já apresentado em diante
+  if(e==='Apresentar Laudo Pericial'||e==='Apresentar Esclarecimentos Complementares')return 'ativa'; // fase de construir o laudo
+  return 'aguardando'; // honorários/defesa ou etapa inicial
+}
+// Badges da automação na lista: respeitam a situação (laudo apresentado ⇒ concluída, sem pendências)
+function esteiraAutoBadges(p){
+  const fase=esteiraFase(p);
+  if(fase==='cancelado')return '';
+  if(fase==='concluida')return _pill('✓ Automação concluída','#dcfce7','#166534');
+  const dilig=fase==='diligencia'?_pill('Em diligência (pausada)','#fef9c3','#854d0e'):'';
+  return dilig+esteiraBadgePre(p)+esteiraBadgeDig(p);
+}
 
 async function driveAcharOuCriarPasta(nome,parent){
   const id=await driveBuscarSubpasta(nome,parent);if(id)return id;
@@ -1814,7 +1832,7 @@ function pasepRenderBusca(){
   box.innerHTML=lista.map(p=>`<button type="button" onclick="abrirPasep('${pasepAttr(p.num)}')" style="display:flex;gap:12px;align-items:center;padding:12px 14px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);cursor:pointer;text-align:left;font-family:inherit;width:100%" onmouseover="this.style.borderColor='var(--blue-l)';this.style.background='#fff'" onmouseout="this.style.borderColor='var(--gray3)';this.style.background='var(--gray)'">
       <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13.5px;color:var(--text);display:block">${_norm(p.dig_urgencia)==='urgente'?'<span title="Urgente" style="color:var(--red)">● </span>':''}${mlEsc(p.autor||'(sem autor)')}</span>
       <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}${p.data_limite_etapa_atual?' · prazo '+mlEsc(p.data_limite_etapa_atual):''}</span>
-      <span style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${esteiraBadgePre(p)}${esteiraBadgeDig(p)}</span></span>
+      <span style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${etapaBadge(p.etapa_atual)}${esteiraAutoBadges(p)}</span></span>
       <span style="font-size:12px;font-weight:700;color:var(--blue);flex-shrink:0">Abrir →</span></button>`).join('');
 }
 // Badges de status (pré-análise e digitação) para a lista da esteira
@@ -1942,11 +1960,13 @@ function pasepAbrirModelos(sec){switchTab('modelos');mlCarregarPastaModelos();md
 // ─── Painel da PRÉ-ANÁLISE (status; geração automática entra na próxima etapa) ──
 function pasepPrePainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';
-  const s=_norm(p.preanalise_status);
+  const s=_norm(p.preanalise_status),fase=esteiraFase(p);
   const pronto=['pronta','concluida','concluída'].includes(s);
+  const statusTxt=pronto?'pronta':(s==='erro'?'erro':(fase==='concluida'?'não aplicável (laudo já apresentado)':'pendente'));
   return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
     <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Pré-análise</div>
-    <div style="font-size:12.5px;color:var(--text);margin-bottom:6px">Status: <b>${pronto?'pronta':(s==='erro'?'erro':'pendente')}</b>${p.preanalise_data?' · '+mlEsc(p.preanalise_data):''}</div>
+    ${fase==='concluida'?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:6px">✓ Processo já em “${mlEsc(p.etapa_atual)}”.</div>`:''}
+    <div style="font-size:12.5px;color:var(--text);margin-bottom:6px">Status: <b>${statusTxt}</b>${p.preanalise_data?' · '+mlEsc(p.preanalise_data):''}</div>
     ${p.preanalise_folhas?'<div style="font-size:12px;color:var(--muted);margin-bottom:6px">Folhas apontadas: '+mlEsc(p.preanalise_folhas)+'</div>':''}
     ${p.preanalise_resumo?'<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+mlEsc(p.preanalise_resumo)+'</div>':''}
     ${p.preanalise_alertas?'<div style="font-size:12px;color:#991b1b;background:#fee2e2;border-radius:7px;padding:6px 9px;margin-bottom:6px">⚠ '+mlEsc(p.preanalise_alertas)+'</div>':''}
@@ -1958,15 +1978,16 @@ function pasepPrePainel(num){
 // ─── Painel de CONTROLE DA DIGITAÇÃO (dentro do sistema; interface do estagiário é a Fase 2) ──
 function pasepDigPainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';
-  const st=_norm(p.dig_status),n=pasepAttr(num);
+  const st=_norm(p.dig_status),n=pasepAttr(num),fase=esteiraFase(p);
   const steps=[['a digitar','A digitar'],['enviado','Enviado'],['devolvido','Devolvido'],['conferido','Conferido']];
   const pills=steps.map(([k,lab])=>`<button class="act-btn ${st===k?'act-blue':'act-gray'}" style="${st===k?'':'opacity:.75'}" onclick="digSetStatus('${n}','${k}')">${lab}</button>`).join('');
   const urg=_norm(p.dig_urgencia)==='urgente';
+  const concl=fase==='concluida'?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:9px">✓ Processo já em “${mlEsc(p.etapa_atual)}” — a automação consta concluída. Os controles abaixo seguem editáveis, se precisar ajustar.</div>`:'';
   const preOk=['pronta','concluida','concluída'].includes(_norm(p.preanalise_status));
-  const gate=preOk?'':'<div style="font-size:11px;color:#854d0e;background:#fef9c3;border-radius:7px;padding:6px 9px;margin-bottom:9px">⚠ A pré-análise ainda não foi registrada. Normalmente o envio pro estagiário vem depois dela — é ela que aponta as folhas das microfichas e dos extratos.</div>';
+  const gate=(concl||preOk)?'':'<div style="font-size:11px;color:#854d0e;background:#fef9c3;border-radius:7px;padding:6px 9px;margin-bottom:9px">⚠ A pré-análise ainda não foi registrada. Normalmente o envio pro estagiário vem depois dela — é ela que aponta as folhas das microfichas e dos extratos.</div>';
   return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
     <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Controle da digitação</div>
-    ${gate}
+    ${concl}${gate}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${pills}</div>
     <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
       <div><label style="font-size:11px;color:var(--muted);display:block;margin-bottom:3px">Estagiário</label>
