@@ -1,0 +1,8 @@
+# Documentos internos — NÃO publicar no GitHub Pages
+PROMPT_PREANALISE.md
+DOCUMENTACAO.md
+BRIEFING_ASSESSOR.md
+CLAUDE.md
+.claude/
+*.local
+.preanalise_*.txt
