@@ -1095,7 +1095,8 @@ const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","ad
   /* Esteira de Automação (Fase 1) */ "esteira_status",
   /* Pré-análise */ "preanalise_status","preanalise_data","preanalise_folhas","preanalise_resumo","preanalise_alertas","preanalise_link",
   /* Digitação */ "dig_status","dig_responsavel","dig_urgencia","dig_disponibilizado_em","dig_devolvido_em","dig_planilha_link",
-  /* Cadastro (append no fim p/ não deslocar colunas já existentes) */ "cadastro_status"];
+  /* Cadastro (append no fim p/ não deslocar colunas já existentes) */ "cadastro_status",
+  /* Relatório estruturado da pré-análise (JSON) — append no fim */ "preanalise_json"];
 const HDR_M=["id","num_processo","tipo","etapa_nova","observacao","data_registro","tem_prazo","data_intimacao","prazo_dias","data_limite","data_inicio_diligencia","data_fim_diligencia","dias_diligencia"];
 const HDR_A=["id","num_processo","perc_alvara","vlr_recebido","data_recebimento","observacao","transferido_pa","data_transferencia","perc_imposto","perc_repasse_pa"];
 const HDR_T=["id","assunto","tese","ativo"];
@@ -2053,9 +2054,17 @@ function pasepAcoesEtapa(e,num){
 function pasepAbrirCalculadora(num){if(motorNum===num)abrirMotor();else abrirMotor(num);}
 function pasepAbrirModelos(sec){switchTab('modelos');mlCarregarPastaModelos();mdTab(sec);}
 
-// ─── Painel da PRÉ-ANÁLISE (status; geração automática entra na próxima etapa) ──
+// ─── Painel da PRÉ-ANÁLISE ──
+// Se houver JSON estruturado (preanalise_json), renderiza a tela fixa; senão, mostra o status.
+function pasepPreParse(p){
+  if(!p||!p.preanalise_json)return null;
+  try{const o=JSON.parse(p.preanalise_json);return (o&&typeof o==='object')?o:null;}catch(e){return null;}
+}
 function pasepPrePainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';
+  const o=pasepPreParse(p);
+  if(o)return preRenderFicha(p,o);
+  // Fallback: ainda não há relatório estruturado
   const s=_norm(p.preanalise_status),fase=esteiraFase(p);
   const pronto=['pronta','concluida','concluída'].includes(s);
   const statusTxt=pronto?'pronta':(s==='erro'?'erro':(fase==='concluida'?'não aplicável (laudo já apresentado)':(s==='sem_autos'?'sem autos na pasta — suba os autos':'aguardando pré-análise')));
@@ -2063,11 +2072,66 @@ function pasepPrePainel(num){
     <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Pré-análise</div>
     ${fase==='concluida'?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:6px">✓ Processo já em “${mlEsc(p.etapa_atual)}”.</div>`:''}
     <div style="font-size:12.5px;color:var(--text);margin-bottom:6px">Status: <b>${statusTxt}</b>${p.preanalise_data?' · '+mlEsc(p.preanalise_data):''}</div>
-    ${p.preanalise_folhas?'<div style="font-size:12px;color:var(--muted);margin-bottom:6px">Folhas apontadas: '+mlEsc(p.preanalise_folhas)+'</div>':''}
-    ${p.preanalise_resumo?'<div style="font-size:12px;color:var(--muted);margin-bottom:6px">'+mlEsc(p.preanalise_resumo)+'</div>':''}
-    ${p.preanalise_alertas?'<div style="font-size:12px;color:#991b1b;background:#fee2e2;border-radius:7px;padding:6px 9px;margin-bottom:6px">⚠ '+mlEsc(p.preanalise_alertas)+'</div>':''}
     ${p.preanalise_link?'<a class="act-btn act-gray" style="text-decoration:none" href="'+encodeURI(p.preanalise_link)+'" target="_blank" rel="noopener">Abrir relatório completo</a>':''}
-    <div style="font-size:11px;color:var(--muted);margin-top:8px">A geração automática (rotina das 2h) e o botão “Rodar agora” entram na próxima etapa da construção. Por ora, este painel mostra o resultado quando existir.</div>
+    <div style="font-size:11px;color:var(--muted);margin-top:8px">O relatório estruturado aparece aqui quando a pré-análise rodar (rotina das 2h ou “rodar agora”).</div>
+  </div>`;
+}
+// Renderização da ESTRUTURA FIXA da pré-análise a partir do JSON
+function preRenderFicha(p,o){
+  const esc=mlEsc, A=x=>Array.isArray(x)?x:[];
+  const H=t=>`<div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:9px">${t}</div>`;
+  const CARD='border:1px solid var(--gray3);border-radius:12px;padding:12px 14px;background:var(--white)';
+  // Alertas
+  const alertas=A(o.alertas).map(a=>{
+    const txt=typeof a==='string'?a:(a.texto||''), crit=typeof a==='object'&&/crit|susp|alerta/i.test(a.nivel||'');
+    const bg=crit?'var(--red-ll)':'var(--yellow-ll)',fg=crit?'var(--red)':'var(--yellow)',bd=crit?'#fca5a5':'#fcd34d';
+    return `<div style="background:${bg};border-left:3px solid ${bd};padding:9px 11px;font-size:12px;color:${fg};line-height:1.45">${esc(txt)}</div>`;
+  }).join('');
+  // Decisões do Juízo
+  const dj=A(o.decisoes_juizo).map(d=>{
+    const feito=/feito|ok|sim|true/i.test(String(d.tipo||''));
+    const ic=feito?'<span style="color:var(--green);flex-shrink:0">✓</span>':'<span style="color:var(--faint);flex-shrink:0">—</span>';
+    return `<div style="display:flex;gap:9px;font-size:12.5px;line-height:1.5;margin-bottom:7px">${ic}<span><b style="font-weight:700">${esc(d.label||'')}:</b> ${esc(d.texto||'')}</span></div>`;
+  }).join('');
+  // Teses
+  const teses=A(o.teses).map(t=>{
+    const c=String(t.conclusao||'');let ic='<span style="color:var(--yellow-l);flex-shrink:0">⚠</span>';
+    if(c.includes('✅'))ic='<span style="color:var(--green);flex-shrink:0">✓</span>';else if(c.includes('❌'))ic='<span style="color:var(--red);flex-shrink:0">✗</span>';
+    return `<div style="display:flex;gap:8px;font-size:12.5px;line-height:1.45;margin-bottom:7px">${ic}<span><b style="font-weight:700">${esc(t.tese||'')}</b>${t.nota?' — '+esc(t.nota):''}</span></div>`;
+  }).join('');
+  // Documentos-chave
+  const docs=A(o.documentos_chave).map(d=>{
+    const aloc=/localiz|verific/i.test(String(d.folha||''));
+    return `<tr><td style="padding:6px 8px 6px 0;color:${aloc?'var(--yellow)':'var(--blue)'};white-space:nowrap;vertical-align:top;font-size:12px">${esc(d.folha||'')}</td><td style="padding:6px 8px;vertical-align:top;font-size:12px">${esc(d.documento||'')}</td><td style="padding:6px 0;color:var(--muted);vertical-align:top;font-size:12px">${esc(d.descricao||'')}</td></tr>`;
+  }).join('');
+  // Decisões do perito
+  const dp=A(o.decisoes_perito).map(x=>`<li style="margin-bottom:3px">${esc(x)}</li>`).join('');
+  // Badges do cabeçalho
+  const chip=(txt,bg,fg)=>`<span style="font-size:11px;background:${bg};color:${fg};padding:3px 10px;border-radius:20px">${esc(txt)}</span>`;
+  const statusChip=['pronta','concluida','concluída'].includes(_norm(p.preanalise_status))?chip('✓ Pré-análise pronta','var(--green-ll)','var(--green)'):chip('Pré-análise '+(_norm(p.preanalise_status)||'pendente'),'var(--gray2)','var(--muted)');
+  const header=`<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
+    <div><div style="font-size:11px;color:var(--faint)">Processo ${esc(o.num||p.num)}${o.numero_unico?' · '+esc(o.numero_unico):''}</div>
+      <div style="font-size:16px;font-weight:700;margin-top:1px">${esc(o.autor||p.autor||'')}</div></div>
+    <div style="text-align:right;display:flex;flex-direction:column;gap:5px;align-items:flex-end">${statusChip}${o.data?'<span style="font-size:11px;color:var(--faint)">'+esc(o.data)+'</span>':''}</div></div>
+    <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px">
+      ${o.fase_processual?chip('Fase: '+o.fase_processual,'var(--gray2)','var(--muted)'):''}
+      ${o.pericia_instaurada===false?chip('⚠ Perícia não instaurada','var(--yellow-ll)','var(--yellow)'):''}
+    </div>`;
+  const sec=(t,inner)=>inner?`<div style="${CARD};margin-top:12px">${H(t)}${inner}</div>`:'';
+  const quesitosMic=`<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:12px">
+    ${(o.quesitos!=null)?`<div style="${CARD}">${H('Quesitos')}<div style="font-size:12.5px;color:var(--muted);line-height:1.55">${esc(o.quesitos||'—')}</div></div>`:''}
+    ${(o.microfichas!=null)?`<div style="${CARD}">${H('Microfichas / extratos')}<div style="font-size:12.5px;color:var(--muted);line-height:1.55">${esc(o.microfichas||'—')}</div></div>`:''}
+  </div>`;
+  return `<div style="margin-bottom:14px">
+    <div style="${CARD}">${header}</div>
+    ${alertas?`<div style="display:flex;flex-direction:column;gap:8px;margin-top:12px">${alertas}</div>`:''}
+    ${sec('⚖ Decisões do Juízo',dj)}
+    ${sec('Teses do cálculo do autor',teses)}
+    ${quesitosMic}
+    ${docs?`<div style="${CARD};margin-top:12px">${H('Documentos-chave (folha para conferência)')}<table style="width:100%;border-collapse:collapse"><tbody>${docs}</tbody></table></div>`:''}
+    ${sec('Decisões do perito',dp?`<ol style="margin:0;padding-left:18px;font-size:12.5px;color:var(--muted);line-height:1.55">${dp}</ol>`:'')}
+    ${o.resumo?`<div style="background:var(--gray);border-radius:10px;padding:11px 13px;margin-top:12px"><div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;margin-bottom:5px">Resumo</div><div style="font-size:12.5px;color:var(--text);line-height:1.55">${esc(o.resumo)}</div></div>`:''}
+    ${p.preanalise_link?`<div style="margin-top:12px;display:flex;justify-content:flex-end"><a class="act-btn act-gray" style="text-decoration:none" href="${encodeURI(p.preanalise_link)}" target="_blank" rel="noopener">📄 Abrir relatório completo</a></div>`:''}
   </div>`;
 }
 
