@@ -1096,7 +1096,8 @@ const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","ad
   /* Pré-análise */ "preanalise_status","preanalise_data","preanalise_folhas","preanalise_resumo","preanalise_alertas","preanalise_link",
   /* Digitação */ "dig_status","dig_responsavel","dig_urgencia","dig_disponibilizado_em","dig_devolvido_em","dig_planilha_link",
   /* Cadastro (append no fim p/ não deslocar colunas já existentes) */ "cadastro_status",
-  /* Relatório estruturado da pré-análise (JSON) — append no fim */ "preanalise_json"];
+  /* Relatório estruturado da pré-análise (JSON) — append no fim */ "preanalise_json",
+  /* Digitação v2: pagamento (mandei=dig_disponibilizado_em, devolveram=dig_devolvido_em, paguei=dig_pago_em) — append no fim */ "dig_pago_em"];
 const HDR_M=["id","num_processo","tipo","etapa_nova","observacao","data_registro","tem_prazo","data_intimacao","prazo_dias","data_limite","data_inicio_diligencia","data_fim_diligencia","dias_diligencia"];
 const HDR_A=["id","num_processo","perc_alvara","vlr_recebido","data_recebimento","observacao","transferido_pa","data_transferencia","perc_imposto","perc_repasse_pa"];
 const HDR_T=["id","assunto","tese","ativo"];
@@ -1873,12 +1874,13 @@ function esteiraBadgePre(p){
   return _pill('Aguardando pré-análise','#f1f5f9','#475569');
 }
 function esteiraBadgeDig(p){
-  const s=_norm(p.dig_status);
-  if(s==='conferido')return _pill('✓ Digitação conferida','#dcfce7','#166534');
-  if(s==='devolvido')return _pill('Digitação devolvida','#dbeafe','#1e40af');
-  if(s==='em digitacao')return _pill('Em digitação'+(p.dig_responsavel?' · '+mlEsc(p.dig_responsavel):''),'#dbeafe','#1e40af');
-  if(s==='disponivel')return _pill('Disponível p/ digitação','#fef9c3','#854d0e');
-  if(s==='a digitar')return _pill('A digitar','#f1f5f9','#475569');
+  const env=!!String(p.dig_disponibilizado_em||'').trim();
+  const dev=!!String(p.dig_devolvido_em||'').trim();
+  const pago=!!String(p.dig_pago_em||'').trim();
+  const resp=String(p.dig_responsavel||'').trim();
+  if(pago)return _pill('✓ Digitação paga','#dcfce7','#166534');
+  if(dev)return _pill('Devolvida · a pagar','#fef9c3','#854d0e');
+  if(env)return _pill('Na equipe'+(resp?' · '+mlEsc(resp):''),'#dbeafe','#1e40af');
   return _pill('Digitação —','#f1f5f9','#94a3b8');
 }
 // Persiste campos parciais de um processo na planilha (preserva os demais) e atualiza o estado em memória
@@ -2056,6 +2058,8 @@ function pasepAbrirModelos(sec){switchTab('modelos');mlCarregarPastaModelos();md
 
 // ─── Painel da PRÉ-ANÁLISE ──
 // Se houver JSON estruturado (preanalise_json), renderiza a tela fixa; senão, mostra o status.
+// 'AAAA-MM-DD' → 'DD/MM/AAAA' (deixa como veio se não casar)
+function _dataBR(s){const m=String(s||'').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:String(s||'');}
 function pasepPreParse(p){
   if(!p||!p.preanalise_json)return null;
   try{const o=JSON.parse(p.preanalise_json);return (o&&typeof o==='object')?o:null;}catch(e){return null;}
@@ -2112,7 +2116,7 @@ function preRenderFicha(p,o){
   const header=`<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap">
     <div><div style="font-size:11px;color:var(--faint)">Processo ${esc(o.num||p.num)}${o.numero_unico?' · '+esc(o.numero_unico):''}</div>
       <div style="font-size:16px;font-weight:700;margin-top:1px">${esc(o.autor||p.autor||'')}</div></div>
-    <div style="text-align:right;display:flex;flex-direction:column;gap:5px;align-items:flex-end">${statusChip}${o.data?'<span style="font-size:11px;color:var(--faint)">'+esc(o.data)+'</span>':''}</div></div>
+    <div style="text-align:right;display:flex;flex-direction:column;gap:5px;align-items:flex-end">${statusChip}${(() => {const d=String(p.preanalise_data||o.data||'').trim();return d?'<span style="font-size:11px;color:var(--muted)">🕑 Atualizada em <b>'+esc(_dataBR(d))+'</b></span>':'';})()}</div></div>
     <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px">
       ${o.fase_processual?chip('Fase: '+o.fase_processual,'var(--gray2)','var(--muted)'):''}
       ${o.pericia_instaurada===false?chip('⚠ Perícia não instaurada','var(--yellow-ll)','var(--yellow)'):''}
@@ -2136,35 +2140,52 @@ function preRenderFicha(p,o){
 }
 
 // ─── Painel de CONTROLE DA DIGITAÇÃO (João libera; o responsável se atribui — interface dele é a Fase 2) ──
+const DIG_RESPONSAVEIS=['Charles','Catarina'];
 function pasepDigPainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';
-  const st=_norm(p.dig_status),n=pasepAttr(num),fase=esteiraFase(p);
-  const steps=[['a digitar','A digitar'],['disponivel','Disponível'],['em digitacao','Em digitação'],['devolvido','Devolvido'],['conferido','Conferido']];
-  const pills=steps.map(([k,lab])=>`<button class="act-btn ${st===k?'act-blue':'act-gray'}" style="${st===k?'':'opacity:.75'}" onclick="digSetStatus('${n}','${k}')">${lab}</button>`).join('');
+  const n=pasepAttr(num),fase=esteiraFase(p);
+  const env=String(p.dig_disponibilizado_em||'').trim();
+  const dev=String(p.dig_devolvido_em||'').trim();
+  const pago=String(p.dig_pago_em||'').trim();
   const urg=_norm(p.dig_urgencia)==='urgente',resp=String(p.dig_responsavel||'').trim();
   const concl=fase==='concluida'?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:9px">✓ Processo já em “${mlEsc(p.etapa_atual)}” — a automação consta concluída. Os controles abaixo seguem editáveis, se precisar ajustar.</div>`:'';
   const preOk=['pronta','concluida','concluída'].includes(_norm(p.preanalise_status));
-  const gate=(concl||preOk)?'':'<div style="font-size:11px;color:#854d0e;background:#fef9c3;border-radius:7px;padding:6px 9px;margin-bottom:9px">⚠ A pré-análise ainda não foi registrada. Normalmente o processo só é disponibilizado pra digitação depois dela — é ela que aponta as folhas das microfichas e dos extratos.</div>';
+  const gate=(concl||preOk)?'':'<div style="font-size:11px;color:#854d0e;background:#fef9c3;border-radius:7px;padding:6px 9px;margin-bottom:9px">⚠ A pré-análise ainda não foi registrada. Normalmente só se manda pra digitação depois dela — é ela que aponta as folhas das microfichas e dos extratos.</div>';
+  const chk=(on,lab,fn,dt)=>`<label style="font-size:12.5px;display:flex;align-items:center;gap:8px;cursor:pointer;padding:7px 0;border-bottom:1px solid var(--gray2)"><input type="checkbox" ${on?'checked':''} onchange="${fn}('${n}',this.checked)" style="width:16px;height:16px;cursor:pointer"> <span><b style="font-weight:600;color:var(--text)">${lab}</b>${on&&dt?' <span style="color:var(--faint);font-weight:400">('+mlEsc(dt)+')</span>':''}</span></label>`;
+  const opts=DIG_RESPONSAVEIS.map(r=>`<option ${resp===r?'selected':''}>${r}</option>`).join('');
   return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
     <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Controle da digitação</div>
     ${concl}${gate}
-    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${pills}</div>
-    <div style="display:flex;gap:16px;flex-wrap:wrap;align-items:center">
-      <div style="font-size:12px;color:var(--muted)">Responsável pela digitação: <b style="color:var(--text)">${resp?mlEsc(resp):'— (o próprio responsável se atribui)'}</b></div>
-      <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" ${urg?'checked':''} onchange="digSetUrgencia('${n}',this.checked)"> Urgente (fura a fila)</label>
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
+      <span style="font-size:12px;color:var(--muted)">Responsável:</span>
+      <select onchange="digSetResponsavel('${n}',this.value)" style="font-size:12.5px;padding:5px 9px;border:1px solid var(--gray3);border-radius:8px;background:var(--white);color:var(--text)"><option value="">— escolher —</option>${opts}</select>
+      <label style="font-size:12px;display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto"><input type="checkbox" ${urg?'checked':''} onchange="digSetUrgencia('${n}',this.checked)"> Urgente (fura a fila)</label>
     </div>
-    <div style="font-size:11px;color:var(--muted);margin-top:8px">
-      ${p.dig_disponibilizado_em?'Disponibilizado em <b>'+mlEsc(p.dig_disponibilizado_em)+'</b>. ':''}${p.dig_devolvido_em?'Devolvido em <b>'+mlEsc(p.dig_devolvido_em)+'</b>. ':''}${p.data_limite_etapa_atual?'Prazo do laudo: <b>'+mlEsc(p.data_limite_etapa_atual)+'</b>.':''}
+    <div style="margin-top:4px">
+      ${chk(!!env,'Mandei pra equipe de digitação','digSetEnviado',env)}
+      ${chk(!!dev,'Equipe devolveu a digitação','digSetDevolvido',dev)}
+      ${chk(!!pago,'Paguei a digitação','digSetPago',pago)}
     </div>
-    <div style="font-size:11px;color:var(--muted);margin-top:6px">Você não escolhe quem digita: ao marcar <b>Disponível</b>, o processo aparece para o responsável pegar e marcar pra si (a interface do responsável é a Fase 2). A planilha devolvida fica na pasta “${mlEsc(PASEP_SUB.dig)}” abaixo.</div>
+    <div style="font-size:11px;color:var(--muted);margin-top:9px">
+      A digitação pode ser disparada aqui ou pela calculadora — vai pro mesmo registro. ${resp?('<b>'+mlEsc(resp)+'</b> acompanha e atualiza a devolução pela tela própria dele (link separado, sem acesso ao sistema). '):''}${p.data_limite_etapa_atual?'Prazo do laudo: <b>'+mlEsc(p.data_limite_etapa_atual)+'</b>.':''}
+    </div>
   </div>`;
 }
-async function digSetStatus(num,status){
-  const p=processos.find(x=>x.num===num);if(!p)return;
-  const campos={dig_status:status},hoje=new Date().toISOString().slice(0,10);
-  if(status==='disponivel'&&!p.dig_disponibilizado_em)campos.dig_disponibilizado_em=hoje;
-  if(status==='devolvido'&&!p.dig_devolvido_em)campos.dig_devolvido_em=hoje;
-  try{toast('⏳ Salvando…');await salvarProcessoCampos(num,campos);toast('✅ Digitação: '+status);pasepRenderEtapa();}
+const _hojeISO=()=>new Date().toISOString().slice(0,10);
+async function digSetEnviado(num,on){
+  try{toast('⏳ Salvando…');await salvarProcessoCampos(num,{dig_disponibilizado_em:on?_hojeISO():''});toast(on?'📤 Marcado: mandei pra equipe':'Desmarcado');pasepRenderEtapa();}
+  catch(e){toast('❌ '+e.message,'error');}
+}
+async function digSetDevolvido(num,on){
+  try{toast('⏳ Salvando…');await salvarProcessoCampos(num,{dig_devolvido_em:on?_hojeISO():''});toast(on?'📥 Marcado: equipe devolveu':'Desmarcado');pasepRenderEtapa();}
+  catch(e){toast('❌ '+e.message,'error');}
+}
+async function digSetPago(num,on){
+  try{toast('⏳ Salvando…');await salvarProcessoCampos(num,{dig_pago_em:on?_hojeISO():''});toast(on?'💰 Marcado: paguei':'Desmarcado');pasepRenderEtapa();}
+  catch(e){toast('❌ '+e.message,'error');}
+}
+async function digSetResponsavel(num,v){
+  try{await salvarProcessoCampos(num,{dig_responsavel:v});toast(v?('👤 Responsável: '+v):'Responsável removido');pasepRenderEtapa();}
   catch(e){toast('❌ '+e.message,'error');}
 }
 async function digSetUrgencia(num,on){
