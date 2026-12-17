@@ -1097,7 +1097,9 @@ const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","ad
   /* Digitação */ "dig_status","dig_responsavel","dig_urgencia","dig_disponibilizado_em","dig_devolvido_em","dig_planilha_link",
   /* Cadastro (append no fim p/ não deslocar colunas já existentes) */ "cadastro_status",
   /* Relatório estruturado da pré-análise (JSON) — append no fim */ "preanalise_json",
-  /* Digitação v2: pagamento (mandei=dig_disponibilizado_em, devolveram=dig_devolvido_em, paguei=dig_pago_em) — append no fim */ "dig_pago_em"];
+  /* Digitação v2: pagamento (mandei=dig_disponibilizado_em, devolveram=dig_devolvido_em, paguei=dig_pago_em) — append no fim */ "dig_pago_em",
+  /* Digitação v3: valor do pagamento (default R$200) — append no fim */ "dig_valor_pago",
+  /* Digitação v3: prazo pra concluir a digitação (informado ao solicitar) — append no fim */ "dig_prazo"];
 const HDR_M=["id","num_processo","tipo","etapa_nova","observacao","data_registro","tem_prazo","data_intimacao","prazo_dias","data_limite","data_inicio_diligencia","data_fim_diligencia","dias_diligencia"];
 const HDR_A=["id","num_processo","perc_alvara","vlr_recebido","data_recebimento","observacao","transferido_pa","data_transferencia","perc_imposto","perc_repasse_pa"];
 const HDR_T=["id","assunto","tese","ativo"];
@@ -2147,6 +2149,7 @@ function pasepDigPainel(num){
   const env=String(p.dig_disponibilizado_em||'').trim();
   const dev=String(p.dig_devolvido_em||'').trim();
   const pago=String(p.dig_pago_em||'').trim();
+  const prazoDig=String(p.dig_prazo||'').trim();
   const urg=_norm(p.dig_urgencia)==='urgente',resp=String(p.dig_responsavel||'').trim();
   const concl=fase==='concluida'?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:9px">✓ Processo já em “${mlEsc(p.etapa_atual)}” — a automação consta concluída. Os controles abaixo seguem editáveis, se precisar ajustar.</div>`:'';
   const preOk=['pronta','concluida','concluída'].includes(_norm(p.preanalise_status));
@@ -2163,6 +2166,11 @@ function pasepDigPainel(num){
     </div>
     <div style="margin-top:4px">
       ${chk(!!env,'Mandei pra equipe de digitação','digSetEnviado',env)}
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;padding:7px 0;border-bottom:1px solid var(--gray2)">
+        <span style="font-weight:600;color:var(--text)">Prazo da digitação:</span>
+        <input type="date" value="${mlEsc(prazoDig)}" onchange="digSetPrazo('${n}',this.value)" style="font-size:12.5px;padding:5px 8px;border:1px solid var(--gray3);border-radius:8px;background:var(--white);color:var(--text)">
+        <span style="color:var(--faint);font-size:11px">a equipe vê isso; a urgência acende sozinha quando falta pouco</span>
+      </div>
       ${chk(!!dev,'Equipe devolveu a digitação','digSetDevolvido',dev)}
       ${chk(!!pago,'Paguei a digitação','digSetPago',pago)}
     </div>
@@ -2190,6 +2198,10 @@ async function digSetResponsavel(num,v){
 }
 async function digSetUrgencia(num,on){
   try{await salvarProcessoCampos(num,{dig_urgencia:on?'urgente':''});toast(on?'⚡ Marcado como urgente':'Urgência removida');}
+  catch(e){toast('❌ '+e.message,'error');}
+}
+async function digSetPrazo(num,v){
+  try{await salvarProcessoCampos(num,{dig_prazo:v||''});toast(v?('📅 Prazo da digitação: '+_dataBR(v)):'Prazo removido');pasepRenderEtapa();}
   catch(e){toast('❌ '+e.message,'error');}
 }
 // Grava sem_autos/pendente conforme os autos estejam ou não na pasta. Não toca em pronta/erro/rodando. Retorna true se mudou.
