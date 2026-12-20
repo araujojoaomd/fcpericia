@@ -1816,7 +1816,7 @@ function naEsteira(p){
   return peritoDaEsteira(p);
 }
 // Lista da esteira: tudo que está na esteira e não foi cancelado. Respeita o Perfil (quem está consultando): Coordenador Geral vê todos; um perito vê os seus.
-function processosEsteira(){return processos.filter(p=>naEsteira(p)&&!/cancel/i.test(p.etapa_atual||'')&&(!perfilAtual||p.perito_assistente===perfilAtual));}
+function processosEsteira(){return processos.filter(p=>naEsteira(p)&&!/cancel/i.test(p.etapa_atual||'')&&esteiraFase(p)!=='concluida'&&(!perfilAtual||p.perito_assistente===perfilAtual));}
 // Prazo do laudo (data_limite_etapa_atual) → Date, para ordenar a fila por tempestividade
 function esteiraPrazo(p){const d=new Date(p.data_limite_etapa_atual);return isNaN(d)?Infinity:d.getTime();}
 // Situação da automação derivada da etapa_atual REAL do processo (pra não mostrar pendência onde não cabe)
