@@ -2175,7 +2175,10 @@ function pasepDigPainel(num){
         <input type="date" value="${mlEsc(prazoDig)}" onchange="digSetPrazo('${n}',this.value)" style="font-size:12.5px;padding:5px 8px;border:1px solid var(--gray3);border-radius:8px;background:var(--white);color:var(--text)">
         <span style="color:var(--faint);font-size:11px">a equipe vê isso; a urgência acende sozinha quando falta pouco</span>
       </div>
-      ${chk(!!dev,'Equipe devolveu a digitação','digSetDevolvido',dev)}
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:7px 0;border-bottom:1px solid var(--gray2)">
+        <label style="font-size:12.5px;display:flex;align-items:center;gap:8px;cursor:pointer;flex:1;min-width:0"><input type="checkbox" ${dev?'checked':''} onchange="digSetDevolvido('${n}',this.checked)" style="width:16px;height:16px;cursor:pointer"> <span><b style="font-weight:600;color:var(--text)">Equipe devolveu a digitação</b>${dev?' <span style="color:var(--faint);font-weight:400">('+mlEsc(dev)+')</span>':''}</span></label>
+        <button onclick="digSubirArquivo('${n}')" title="Subir o arquivo da digitação para a pasta do processo no Drive (a mesma da tela da equipe)" style="font-size:11.5px;font-weight:600;color:var(--blue);background:var(--white);border:1px solid var(--blue);border-radius:8px;padding:5px 11px;cursor:pointer;white-space:nowrap">⬆ Subir arquivo</button>
+      </div>
       ${chk(!!pago,'Paguei a digitação','digSetPago',pago)}
     </div>
     <div style="font-size:11px;color:var(--muted);margin-top:9px">
@@ -2207,6 +2210,26 @@ async function digSetUrgencia(num,on){
 async function digSetPrazo(num,v){
   try{await salvarProcessoCampos(num,{dig_prazo:v||''});toast(v?('📅 Prazo da digitação: '+_dataBR(v)):'Prazo removido');pasepRenderEtapa();}
   catch(e){toast('❌ '+e.message,'error');}
+}
+// Sobe o arquivo da digitação pra MESMA pasta do processo que a tela da equipe usa (nome "Digitacao - nº - iniciais").
+function digSubirArquivo(num){
+  const p=processos.find(x=>x.num===num);if(!p)return;
+  if(!DRIVE_ANEXOS_FOLDER_ID||!accessToken){toast('Faça login com o Google primeiro.','warn');return;}
+  const inp=document.createElement('input');inp.type='file';inp.style.display='none';
+  inp.onchange=async()=>{
+    const f=inp.files&&inp.files[0];if(!f){inp.remove();return;}
+    toast('⏳ Enviando a digitação ao Drive…');
+    try{
+      const proc=await driveAcharOuCriarSubpasta(p);
+      const subId=await driveAcharOuCriarPasta(PASEP_SUB.dig,proc); // mesma subpasta "03 Digitação" que a tela da equipe usa
+      const nomeArq=nomeArquivoAnexo(p,'Digitacao',_ext(f.name));
+      const up=await driveUpload(f,nomeArq,subId);
+      toast('✅ Digitação enviada à pasta 03 Digitação do processo');
+      if(up&&up.webViewLink)window.open(up.webViewLink,'_blank');
+    }catch(e){toast('❌ '+e.message,'error');}
+    finally{inp.remove();}
+  };
+  document.body.appendChild(inp);inp.click();
 }
 // Grava sem_autos/pendente conforme os autos estejam ou não na pasta. Não toca em pronta/erro/rodando. Retorna true se mudou.
 async function preMarcarAutos(num,temAutos){
