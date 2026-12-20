@@ -126,6 +126,11 @@ tbody tr:nth-child(even){background:#fafafa}
 .proc-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
 .proc-left{flex:1}
 .proc-badges{display:flex;align-items:center;gap:7px;margin-bottom:5px;flex-wrap:wrap}
+.selos{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;margin-top:7px}
+.selo-g{display:inline-flex;align-items:center;gap:5px;padding:0 10px}
+.selo-g:first-child{padding-left:0}
+.selo-g+.selo-g{border-left:1px solid var(--gray3)}
+.selo-gl{font-size:8.5px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em}
 .proc-autor{font-size:13px;font-weight:700;margin-bottom:2px}
 .proc-reu{font-size:11px;color:var(--muted);margin-bottom:4px}
 .proc-meta{font-size:10px;color:var(--faint);display:flex;gap:14px;flex-wrap:wrap}
@@ -377,6 +382,7 @@ tbody tr:nth-child(even){background:#fafafa}
           <div class="card">
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
               <input class="filter-input" id="pasep-q" placeholder="Buscar número, autor, réu..." oninput="pasepRenderBusca()" style="flex:1;min-width:220px">
+              <button class="act-btn act-gray" onclick="esteiraVerificarAutos(this)" title="Varre a pasta 00 Autos de cada processo da esteira e atualiza o selo de autos">🔍 Verificar autos</button>
               <span id="pasep-count" style="font-size:11.5px;color:var(--muted)"></span>
             </div>
             <div id="pasep-scope" style="font-size:11px;color:var(--muted);margin:2px 0 12px"></div>
@@ -1809,8 +1815,8 @@ function naEsteira(p){
   if(st==='na esteira'||st==='concluido'||st==='concluído')return true;
   return peritoDaEsteira(p);
 }
-// Lista da esteira: tudo que está na esteira e não foi cancelado (independe do Perfil — a esteira é do dono)
-function processosEsteira(){return processos.filter(p=>naEsteira(p)&&!/cancel/i.test(p.etapa_atual||''));}
+// Lista da esteira: tudo que está na esteira e não foi cancelado. Respeita o Perfil (quem está consultando): Coordenador Geral vê todos; um perito vê os seus.
+function processosEsteira(){return processos.filter(p=>naEsteira(p)&&!/cancel/i.test(p.etapa_atual||'')&&(!perfilAtual||p.perito_assistente===perfilAtual));}
 // Prazo do laudo (data_limite_etapa_atual) → Date, para ordenar a fila por tempestividade
 function esteiraPrazo(p){const d=new Date(p.data_limite_etapa_atual);return isNaN(d)?Infinity:d.getTime();}
 // Situação da automação derivada da etapa_atual REAL do processo (pra não mostrar pendência onde não cabe)
@@ -1823,13 +1829,20 @@ function esteiraFase(p){
   if(e==='Apresentar Laudo Pericial'||e==='Apresentar Esclarecimentos Complementares')return 'ativa'; // fase de construir o laudo
   return 'aguardando'; // honorários/defesa ou etapa inicial
 }
-// Badges da automação na lista: respeitam a situação (laudo apresentado ⇒ concluída, sem pendências)
-function esteiraAutoBadges(p){
+// Selos da lista AGRUPADOS por origem, pra separar as visões: Sistema (etapa/diligência, vem do próprio sistema) · Esteira (pré-análise/autos) · Digitação
+function esteiraSelos(p){
   const fase=esteiraFase(p);
   if(fase==='cancelado')return '';
-  if(fase==='concluida')return _pill('✓ Automação concluída','#dcfce7','#166534');
-  const dilig=fase==='diligencia'?_pill('Em diligência (pausada)','#fef9c3','#854d0e'):'';
-  return dilig+esteiraBadgePre(p)+esteiraBadgeDig(p);
+  let sis=etapaBadge(p.etapa_atual);
+  if(fase==='diligencia')sis+=' '+_pill('🔄 Em diligência','#fef9c3','#854d0e');
+  const grupos=[['Sistema',sis]];
+  if(fase==='concluida'){
+    grupos.push(['Esteira',_pill('✓ Automação concluída','#dcfce7','#166534')]);
+  }else{
+    grupos.push(['Esteira',esteiraBadgePre(p)]);
+    grupos.push(['Digitação',esteiraBadgeDig(p)]);
+  }
+  return '<span class="selos">'+grupos.map(g=>`<span class="selo-g"><span class="selo-gl">${g[0]}</span>${g[1]}</span>`).join('')+'</span>';
 }
 
 async function driveAcharOuCriarPasta(nome,parent){
@@ -1857,13 +1870,13 @@ function pasepRenderBusca(){
   const lista=todos.filter(p=>!q||[p.num,p.autor,p.reu].join(' ').toLowerCase().includes(q))
     .slice().sort((a,b)=>urg(a)-urg(b)||esteiraPrazo(a)-esteiraPrazo(b)||String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
   const sc=document.getElementById('pasep-scope');
-  if(sc)sc.innerHTML='Entram automaticamente os processos com perito assistente <b style="color:var(--blue)">João Marcelo</b> (exceto cancelados). Use “+ Chamar” para trazer outro, ou abra um processo e use “Tirar da esteira”. Ordenados por <b>prazo do laudo</b> (os urgentes primeiro).';
+  if(sc)sc.innerHTML=(perfilAtual?'Esteira de <b style="color:var(--blue)">'+mlEsc(perfilAtual)+'</b> (Perfil selecionado na barra lateral). ':'Esteira de <b style="color:var(--blue)">todos os peritos</b> — Coordenador Geral. Troque o Perfil para ver os de um assistente. ')+'Entram sozinhos os do João Marcelo; use “+ Chamar” para trazer outro. Ordenados por <b>prazo do laudo</b> (urgentes primeiro).';
   const ct=document.getElementById('pasep-count');if(ct)ct.textContent=lista.length+' de '+todos.length;
   if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo na esteira. Use “+ Chamar processo pra esteira”.</div>';return;}
   box.innerHTML=lista.map(p=>`<button type="button" onclick="abrirPasep('${pasepAttr(p.num)}')" style="display:flex;gap:12px;align-items:center;padding:12px 14px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);cursor:pointer;text-align:left;font-family:inherit;width:100%" onmouseover="this.style.borderColor='var(--blue-l)';this.style.background='#fff'" onmouseout="this.style.borderColor='var(--gray3)';this.style.background='var(--gray)'">
       <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13.5px;color:var(--text);display:block">${_norm(p.dig_urgencia)==='urgente'?'<span title="Urgente" style="color:var(--red)">● </span>':''}${mlEsc(p.autor||'(sem autor)')}</span>
-      <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}${p.data_limite_etapa_atual?' · prazo '+mlEsc(p.data_limite_etapa_atual):''}</span>
-      <span style="display:flex;gap:5px;flex-wrap:wrap;margin-top:6px">${etapaBadge(p.etapa_atual)}${esteiraAutoBadges(p)}</span></span>
+      <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}${p.data_limite_etapa_atual?' · prazo '+mlEsc(p.data_limite_etapa_atual):''} · <span style="color:var(--blue)">👤 ${mlEsc(p.perito_assistente||'sem perito')}</span></span>
+      ${esteiraSelos(p)}</span>
       <span style="font-size:12px;font-weight:700;color:var(--blue);flex-shrink:0">Abrir →</span></button>`).join('');
 }
 // Badges de status (pré-análise e digitação) para a lista da esteira
@@ -1917,6 +1930,29 @@ function esteiraRemover(num){
       toast('✅ Fora da esteira.');abrirPasep('');}
     catch(e){toast('❌ '+e.message,'error');}
   });
+}
+// Botão "Verificar autos": varre a pasta "00 Autos" de cada processo da esteira (do Perfil atual) e atualiza o selo (sem_autos/pendente).
+async function esteiraVerificarAutos(btn){
+  if(!accessToken){toast('Faça login com o Google primeiro.','warn');return;}
+  const lista=processosEsteira().filter(p=>esteiraFase(p)!=='concluida');
+  if(!lista.length){toast('Nenhum processo da esteira para verificar.');return;}
+  const orig=btn?btn.textContent:'';if(btn)btn.disabled=true;
+  let mud=0;
+  for(let i=0;i<lista.length;i++){
+    const p=lista[i];if(btn)btn.textContent=`⏳ ${i+1}/${lista.length}`;
+    try{
+      const procId=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+      let temAutos=false;
+      if(procId){
+        const autosId=await driveBuscarSubpasta(PASEP_SUB.autos,procId);
+        if(autosId){const fs=await driveListarPasta(autosId);temAutos=fs.some(f=>f.mimeType!=='application/vnd.google-apps.folder');}
+      }
+      if(await preMarcarAutos(p.num,temAutos))mud++;
+    }catch(e){/* ignora um processo com erro e segue */}
+  }
+  if(btn){btn.disabled=false;btn.textContent=orig||'🔍 Verificar autos';}
+  toast(mud?`✅ Autos verificados — ${mud} selo(s) atualizado(s).`:'✅ Autos verificados — nada a mudar.');
+  pasepRenderBusca();
 }
 // ─── CADASTRO & DISTRIBUIÇÃO (seção própria no menu) ──────────────────────────
 let cadFiltro='todos';
