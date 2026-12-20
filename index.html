@@ -2143,6 +2143,7 @@ function preRenderFicha(p,o){
 
 // ─── Painel de CONTROLE DA DIGITAÇÃO (João libera; o responsável se atribui — interface dele é a Fase 2) ──
 const DIG_RESPONSAVEIS=['Charles','Catarina'];
+const DIG_WEBAPP_URL='https://script.google.com/macros/s/AKfycby3gHonjOarJVloarq8gbdR4ZNELgfPP5Ukq68gRRvtirEsUh9uwxmdI9livbyLdg0n/exec';
 function pasepDigPainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';
   const n=pasepAttr(num),fase=esteiraFase(p);
@@ -2157,7 +2158,10 @@ function pasepDigPainel(num){
   const chk=(on,lab,fn,dt)=>`<label style="font-size:12.5px;display:flex;align-items:center;gap:8px;cursor:pointer;padding:7px 0;border-bottom:1px solid var(--gray2)"><input type="checkbox" ${on?'checked':''} onchange="${fn}('${n}',this.checked)" style="width:16px;height:16px;cursor:pointer"> <span><b style="font-weight:600;color:var(--text)">${lab}</b>${on&&dt?' <span style="color:var(--faint);font-weight:400">('+mlEsc(dt)+')</span>':''}</span></label>`;
   const opts=DIG_RESPONSAVEIS.map(r=>`<option ${resp===r?'selected':''}>${r}</option>`).join('');
   return `<div style="border:1px solid var(--gray3);border-radius:11px;padding:12px 14px;margin-bottom:14px;background:var(--white)">
-    <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Controle da digitação</div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <div style="font-size:11px;font-weight:700;color:var(--faint);text-transform:uppercase;letter-spacing:.05em">Controle da digitação</div>
+      <a href="${DIG_WEBAPP_URL}" target="_blank" rel="noopener" title="Abrir a tela da equipe de digitação (Charles / Catarina) em nova aba" style="font-size:11.5px;font-weight:600;color:var(--blue);text-decoration:none;display:inline-flex;align-items:center;gap:5px;border:1px solid var(--blue);border-radius:8px;padding:4px 10px;white-space:nowrap">🔗 Tela da equipe</a>
+    </div>
     ${concl}${gate}
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:6px">
       <span style="font-size:12px;color:var(--muted)">Responsável:</span>
@@ -2175,7 +2179,7 @@ function pasepDigPainel(num){
       ${chk(!!pago,'Paguei a digitação','digSetPago',pago)}
     </div>
     <div style="font-size:11px;color:var(--muted);margin-top:9px">
-      A digitação pode ser disparada aqui ou pela calculadora — vai pro mesmo registro. ${resp?('<b>'+mlEsc(resp)+'</b> acompanha e atualiza a devolução pela tela própria dele (link separado, sem acesso ao sistema). '):''}${p.data_limite_etapa_atual?'Prazo do laudo: <b>'+mlEsc(p.data_limite_etapa_atual)+'</b>.':''}
+      A digitação pode ser disparada aqui ou pela calculadora — vai pro mesmo registro. ${resp?('<b>'+mlEsc(resp)+'</b> acompanha e atualiza a devolução pela <a href="'+DIG_WEBAPP_URL+'" target="_blank" rel="noopener" style="color:var(--blue);font-weight:600">tela da equipe</a> (sem acesso ao sistema). '):''}${p.data_limite_etapa_atual?'Prazo do laudo: <b>'+mlEsc(p.data_limite_etapa_atual)+'</b>.':''}
     </div>
   </div>`;
 }
