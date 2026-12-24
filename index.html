@@ -382,6 +382,13 @@ tbody tr:nth-child(even){background:#fafafa}
           <div class="card">
             <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
               <input class="filter-input" id="pasep-q" placeholder="Buscar número, autor, réu..." oninput="pasepRenderBusca()" style="flex:1;min-width:220px">
+              <select class="filter-input" id="pasep-filtro" onchange="esteiraFiltro=this.value;pasepRenderBusca()" title="Filtra a esteira pela situação do processo" style="min-width:190px">
+                <option value="apresentar" selected>Situação: Apresentar Laudo</option>
+                <option value="esclarec">Apresentar Esclarecimentos</option>
+                <option value="diligencia">Em diligência</option>
+                <option value="aguardando">Aguardando (fase inicial)</option>
+                <option value="todos">Todos da esteira</option>
+              </select>
               <button class="act-btn act-gray" onclick="esteiraVerificarAutos(this)" title="Varre a pasta 00 Autos de cada processo da esteira e atualiza o selo de autos">🔍 Verificar autos</button>
               <span id="pasep-count" style="font-size:11.5px;color:var(--muted)"></span>
             </div>
@@ -1769,8 +1776,30 @@ window.addEventListener('message',async ev=>{
         motorResponder(ev.source,{t:'anexo-modelo',reqId:d.reqId,ok:true,b64:btoa(b64),nome:a.nome});
       }
     }
+    else if(d.t==='listar-digitacoes'){
+      if(!p)throw new Error('processo não encontrado');
+      let files=[];
+      const proc=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+      if(proc){const dig=await driveBuscarSubpasta(PASEP_SUB.dig,proc);
+        if(dig)files=(await driveListarPasta(dig)).filter(f=>f.mimeType!=='application/vnd.google-apps.folder');}
+      motorResponder(ev.source,{t:'digitacoes',reqId:d.reqId,ok:true,files:files.map(f=>({id:f.id,name:f.name,modifiedTime:f.modifiedTime,mimeType:f.mimeType}))});
+    }
+    else if(d.t==='baixar-digitacao'){
+      const XLSXMT='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const mr=await fetch(`https://www.googleapis.com/drive/v3/files/${d.fileId}?fields=name,mimeType&supportsAllDrives=true`,{headers:{Authorization:`Bearer ${accessToken}`}});
+      if(!mr.ok)throw new Error('HTTP '+mr.status+' ao ler o arquivo');
+      const meta=await mr.json();
+      const url=meta.mimeType==='application/vnd.google-apps.spreadsheet'
+        ? `https://www.googleapis.com/drive/v3/files/${d.fileId}/export?mimeType=${encodeURIComponent(XLSXMT)}`
+        : `https://www.googleapis.com/drive/v3/files/${d.fileId}?alt=media&supportsAllDrives=true`;
+      const rr=await fetch(url,{headers:{Authorization:`Bearer ${accessToken}`}});
+      if(!rr.ok)throw new Error('HTTP '+rr.status+' ao baixar o arquivo');
+      const buf=await rr.arrayBuffer(),bytes=new Uint8Array(buf);let b64='';const CH=0x8000;
+      for(let i=0;i<bytes.length;i+=CH)b64+=String.fromCharCode.apply(null,bytes.subarray(i,i+CH));
+      motorResponder(ev.source,{t:'digitacao-baixada',reqId:d.reqId,ok:true,b64:btoa(b64),nome:meta.name});
+    }
   }catch(e){
-    const tipo={pronto:'carregar',salvar:'salvo',arquivo:'arquivo-salvo','salvar-config':'config-salva','anexo-modelo':'anexo-modelo','gerar-diligencia':'diligencia-pronta','laudo-dados':'laudo-dados','baixar-modelo':'modelo-baixado'}[d.t];
+    const tipo={pronto:'carregar',salvar:'salvo',arquivo:'arquivo-salvo','salvar-config':'config-salva','anexo-modelo':'anexo-modelo','gerar-diligencia':'diligencia-pronta','laudo-dados':'laudo-dados','baixar-modelo':'modelo-baixado','listar-digitacoes':'digitacoes','baixar-digitacao':'digitacao-baixada'}[d.t];
     if(tipo==='carregar')motorResponder(ev.source,{t:'carregar',caso:null,config:null,proc:p?{num:p.num,autor:p.autor,resp:p.perito_assistente}:{num:d.num}});
     else if(tipo)motorResponder(ev.source,{t:tipo,reqId:d.reqId,ok:false,erro:e.message});
     toast('Calculadora do PASEP: '+e.message,'error');
@@ -1862,17 +1891,29 @@ async function driveListarPasta(parent){
   return out;
 }
 
+let esteiraFiltro='apresentar'; // filtro da esteira; default: só processos em "Apresentar Laudo Pericial"
+function esteiraPassaFiltro(p){
+  const e=String(p.etapa_atual||'');
+  switch(esteiraFiltro){
+    case 'todos':return true;
+    case 'diligencia':return isBool(p.em_diligencia);
+    case 'aguardando':return esteiraFase(p)==='aguardando';
+    case 'esclarec':return e==='Apresentar Esclarecimentos Complementares';
+    default:return e==='Apresentar Laudo Pericial'; // apresentar
+  }
+}
 function pasepRenderBusca(){
   const box=document.getElementById('pasep-reslist');if(!box)return;
   const q=(document.getElementById('pasep-q')||{value:''}).value.toLowerCase().trim();
   const todos=processosEsteira();
+  const porFiltro=todos.filter(esteiraPassaFiltro);
   const urg=p=>_norm(p.dig_urgencia)==='urgente'?0:1;
-  const lista=todos.filter(p=>!q||[p.num,p.autor,p.reu].join(' ').toLowerCase().includes(q))
+  const lista=porFiltro.filter(p=>!q||[p.num,p.autor,p.reu].join(' ').toLowerCase().includes(q))
     .slice().sort((a,b)=>urg(a)-urg(b)||esteiraPrazo(a)-esteiraPrazo(b)||String(a.autor||'').localeCompare(String(b.autor||''),'pt-BR'));
   const sc=document.getElementById('pasep-scope');
   if(sc)sc.innerHTML=(perfilAtual?'Esteira de <b style="color:var(--blue)">'+mlEsc(perfilAtual)+'</b> (Perfil selecionado na barra lateral). ':'Esteira de <b style="color:var(--blue)">todos os peritos</b> — Coordenador Geral. Troque o Perfil para ver os de um assistente. ')+'Entram sozinhos os do João Marcelo; use “+ Chamar” para trazer outro. Ordenados por <b>prazo do laudo</b> (urgentes primeiro).';
-  const ct=document.getElementById('pasep-count');if(ct)ct.textContent=lista.length+' de '+todos.length;
-  if(!lista.length){box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">Nenhum processo na esteira. Use “+ Chamar processo pra esteira”.</div>';return;}
+  const ct=document.getElementById('pasep-count');if(ct)ct.textContent=lista.length+' no filtro · '+todos.length+' na esteira';
+  if(!lista.length){const semFiltro=esteiraFiltro!=='todos'&&todos.length>0;box.innerHTML='<div style="padding:28px;text-align:center;color:var(--faint);font-size:13px">'+(semFiltro?'Nenhum processo nesta situação. Troque o filtro (ex.: “Todos da esteira”) para ver os '+todos.length+' processos da esteira.':'Nenhum processo na esteira. Use “+ Chamar processo pra esteira”.')+'</div>';return;}
   box.innerHTML=lista.map(p=>`<button type="button" onclick="abrirPasep('${pasepAttr(p.num)}')" style="display:flex;gap:12px;align-items:center;padding:12px 14px;border:1.5px solid var(--gray3);border-radius:11px;background:var(--gray);cursor:pointer;text-align:left;font-family:inherit;width:100%" onmouseover="this.style.borderColor='var(--blue-l)';this.style.background='#fff'" onmouseout="this.style.borderColor='var(--gray3)';this.style.background='var(--gray)'">
       <span style="flex:1;min-width:0"><span style="font-weight:600;font-size:13.5px;color:var(--text);display:block">${_norm(p.dig_urgencia)==='urgente'?'<span title="Urgente" style="color:var(--red)">● </span>':''}${mlEsc(p.autor||'(sem autor)')}</span>
       <span style="font-size:11.5px;color:var(--muted);display:block;margin-top:2px"><b style="color:var(--navy3)">${mlEsc(p.tribunal||'—')}</b> · ${mlEsc(p.num)}${p.data_limite_etapa_atual?' · prazo '+mlEsc(p.data_limite_etapa_atual):''} · <span style="color:var(--blue)">👤 ${mlEsc(p.perito_assistente||'sem perito')}</span></span>
@@ -2178,7 +2219,7 @@ function preRenderFicha(p,o){
 }
 
 // ─── Painel de CONTROLE DA DIGITAÇÃO (João libera; o responsável se atribui — interface dele é a Fase 2) ──
-const DIG_RESPONSAVEIS=['Charles','Catarina'];
+const DIG_RESPONSAVEIS=['Charles','Catarina','João Marcelo'];
 const DIG_WEBAPP_URL='https://script.google.com/macros/s/AKfycby3gHonjOarJVloarq8gbdR4ZNELgfPP5Ukq68gRRvtirEsUh9uwxmdI9livbyLdg0n/exec';
 function pasepDigPainel(num){
   const p=processos.find(x=>x.num===num);if(!p)return '';

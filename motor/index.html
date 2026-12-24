@@ -1071,6 +1071,12 @@ function CFG(){if(!caso.config||!caso.config.regras)caso.config=JSON.parse(JSON.
 function rub(c){var n=M.num(c);if(n===null)return null;var x=CFG().rubricasExtra||{};return x[n]||DATA.R[n]||null;}
 function linha(r,origem){return {id:novoId(),data:r.data,cod:String(r.cod||""),desc:r.desc||"",val:+r.val||0,conv:r.conv||"",aj:+r.aj||0,mf:r.mf||"",satuSaldo:null,origem:origem||"banco",zerado:false,saqueDesc:false,saque:null,just:""};}
 function registrar(tipo,r,just){caso.log.push({quando:new Date().toISOString(),resp:caso.meta.resp||"(não informado)",tipo:tipo,data:r.data,cod:r.cod,desc:r.desc,just:just||""});}
+/* Encerramento da digitação (item 1): a partir de um ponto, as linhas seguintes (ex.: abonos pagos após o
+   encerramento da conta) NÃO entram no recálculo nem nos apêndices. Guardado em caso.meta.encerraApos = id da última linha ativa. */
+function idxEncerr(){ if(!caso.meta||!caso.meta.encerraApos)return caso.rows.length; for(var i=0;i<caso.rows.length;i++)if(caso.rows[i].id===caso.meta.encerraApos)return i+1; return caso.rows.length; }
+function rowsAtivas(){ return caso.rows.slice(0,idxEncerr()); }
+function encerrarAqui(r){ caso.meta.encerraApos=r.id; registrar("Encerramento da digitação em "+M.br(r.data),r,"As linhas seguintes não entram no recálculo nem nos apêndices."); render(); toast("Digitação encerrada em "+M.br(r.data)+". Linhas seguintes ficam fora do cálculo e dos apêndices."); }
+function reabrirDig(){ if(caso.meta)caso.meta.encerraApos=null; caso.log.push({quando:new Date().toISOString(),resp:caso.meta.resp||"(não informado)",tipo:"Reabertura da digitação",data:"",cod:"",desc:"Todas as linhas voltam a ser consideradas no cálculo.",just:""}); render(); toast("Digitação reaberta: todas as linhas voltam ao cálculo."); }
 function carregarExemplo(){
   caso=casoVazio();caso.meta.proc="Exemplo";caso.meta.autor="Caso de exemplo";caso.meta.resp="Exemplo";caso.meta.exemplo=true;
   caso.rows=EXEMPLO.base.map(function(r){return linha(r);});
@@ -1119,25 +1125,24 @@ var CHAVE_CASO=EMB?"motor-pasep-caso-"+EMB_PROC:"motor-pasep-caso";
 function lerLocal(){try{var s=localStorage.getItem(CHAVE_CASO);return s?JSON.parse(s):null;}catch(e){return null;}}
 
 /* ---------- importação xlsx (modelo DIGITAÇÃO E VERIFICAÇÕES) ---------- */
+function parseDigWb(data,type){
+  var wb=XLSX.read(data,{type:type||"array",cellDates:true});
+  var nome=wb.SheetNames.filter(function(n){return /digita/i.test(n);})[0]||wb.SheetNames[0];
+  var ws=wb.Sheets[nome],rng=XLSX.utils.decode_range(ws["!ref"]),out=[];
+  for(var r=3;r<=rng.e.r;r++){
+    var g=function(c){var x=ws[XLSX.utils.encode_cell({r:r,c:c})];return x?x.v:null;};
+    var d=g(1),cod=g(2),desc=g(3),val=g(4),conv=g(6),aj=g(7),satu=g(8);
+    if(d===null&&cod===null&&desc===null&&val===null)continue;
+    if(!(d instanceof Date)){if(typeof d==="number")d=new Date(Math.round((d-25569)*864e5));else continue;}
+    var iso=new Date(d.getTime()-d.getTimezoneOffset()*6e4+12*36e5).toISOString().slice(0,10);
+    out.push({data:iso,cod:cod===null?"":(typeof cod==="number"?String(Math.round(cod)):String(cod)),desc:desc||"",val:+val||0,conv:String(conv||"").replace(/\s/g,""),aj:+aj||0,mf:satu===null?"":String(typeof satu==="number"?Math.round(satu):satu)});
+  }
+  if(!out.length)throw new Error("Nenhum lançamento encontrado a partir da linha 4 da aba "+nome+".");
+  return out;
+}
 function lerXlsx(file,cb){
   var fr=new FileReader();
-  fr.onload=function(){
-    try{
-      var wb=XLSX.read(fr.result,{type:"array",cellDates:true});
-      var nome=wb.SheetNames.filter(function(n){return /digita/i.test(n);})[0]||wb.SheetNames[0];
-      var ws=wb.Sheets[nome],rng=XLSX.utils.decode_range(ws["!ref"]),out=[];
-      for(var r=3;r<=rng.e.r;r++){
-        var g=function(c){var x=ws[XLSX.utils.encode_cell({r:r,c:c})];return x?x.v:null;};
-        var d=g(1),cod=g(2),desc=g(3),val=g(4),conv=g(6),aj=g(7),satu=g(8);
-        if(d===null&&cod===null&&desc===null&&val===null)continue;
-        if(!(d instanceof Date)){if(typeof d==="number")d=new Date(Math.round((d-25569)*864e5));else continue;}
-        var iso=new Date(d.getTime()-d.getTimezoneOffset()*6e4+12*36e5).toISOString().slice(0,10);
-        out.push({data:iso,cod:cod===null?"":(typeof cod==="number"?String(Math.round(cod)):String(cod)),desc:desc||"",val:+val||0,conv:String(conv||"").replace(/\s/g,""),aj:+aj||0,mf:satu===null?"":String(typeof satu==="number"?Math.round(satu):satu)});
-      }
-      if(!out.length)throw new Error("Nenhum lançamento encontrado a partir da linha 4 da aba "+nome+".");
-      cb(null,out);
-    }catch(e){cb(e);}
-  };
+  fr.onload=function(){try{cb(null,parseDigWb(fr.result,"array"));}catch(e){cb(e);}};
   fr.readAsArrayBuffer(file);
 }
 
@@ -1154,17 +1159,18 @@ function dialogo(titulo,texto,campos,okTxt,onOk){
 
 /* ---------- cálculo central ---------- */
 function estado(){
-  var rows=caso.rows,T=tabelas(),P=M.verificar(rows,DATA.R,caso.ciencias,CFG());
+  var rows=caso.rows;                 // lista completa: alimenta a tabela (saldo/moeda posicionais)
+  var ativas=rowsAtivas();            // só o trecho ativo (antes do encerramento da digitação) → recálculo/apêndices
+  var T=tabelas(),P=M.verificar(ativas,DATA.R,caso.ciencias,CFG());
   var abertas=P.filter(function(p){return p.bloqueia&&!p.ciente;});
-  var res={rows:rows,T:T,P:P,abertas:abertas,cen:[],erro:null,moe:M.moedas(rows),base:M.calcular(rows,T,"banco","banco",CFG())};
+  var res={rows:rows,ativas:ativas,T:T,P:P,abertas:abertas,cen:[],erro:null,moe:M.moedas(rows),base:M.calcular(rows,T,"banco","banco",CFG())};
   if(!rows.length)return res;
   try{
-    res.ap01={key:"AP01",nome:"Reprodução do banco",camada:"banco",modo:"banco",linhas:rows.filter(function(r){return r.origem!=="incluida";})};
+    res.ap01={key:"AP01",nome:"Reprodução do banco",camada:"banco",modo:"banco",linhas:ativas.filter(function(r){return r.origem!=="incluida";})};
     res.ap01.calc=M.calcular(res.ap01.linhas,T,"banco","banco",CFG());
-    res.leg=M.legalizar(rows);
-    res.rowsRec=caso.convLegal&&res.leg.ok?res.leg.rows:rows;
-    if(caso.convLegal&&res.leg.ok){res.efeito={banco:M.calcular(rows,T,"OFICIAL","ajustada",CFG()).slice(-1)[0].sf,legal:M.calcular(res.leg.rows,T,"OFICIAL","ajustada",CFG()).slice(-1)[0].sf};}
-    else if(res.leg.ok){res.efeito={banco:M.calcular(rows,T,"OFICIAL","ajustada",CFG()).slice(-1)[0].sf,legal:M.calcular(res.leg.rows,T,"OFICIAL","ajustada",CFG()).slice(-1)[0].sf};}
+    res.leg=M.legalizar(ativas);
+    res.rowsRec=caso.convLegal&&res.leg.ok?res.leg.rows:ativas;
+    if(res.leg.ok){res.efeito={banco:M.calcular(ativas,T,"OFICIAL","ajustada",CFG()).slice(-1)[0].sf,legal:M.calcular(res.leg.rows,T,"OFICIAL","ajustada",CFG()).slice(-1)[0].sf};}
     ["ajustada","saques"].forEach(function(cam){
       Object.keys(M.CENARIOS).forEach(function(c){
         res.cen.push({key:c+"|"+cam,nome:M.CENARIOS[c].nome+(cam==="saques"?" · com saques":" · sem saques"),modo:c,camada:cam,calc:M.calcular(res.rowsRec,T,c,cam,CFG())});
@@ -1267,11 +1273,13 @@ function vImp(v){
     el("div",{class:"panel"},[el("h2",{text:"Planilha de digitação do banco"}),
       el("p",{class:"muted",style:"margin:0",text:"Use o modelo “DIGITAÇÃO E VERIFICAÇÕES”: aba Digitação, lançamentos a partir da linha 4, com Data (B), Código (C), Descrição (D), Valor (E), Conversão de moeda (G), Ajuste manual (H) e número da microficha (I). A digitação deve reproduzir o extrato e as microficha sem ajustes; os ajustes são feitos na etapa 2."}),
       el("div",{class:"btns"},[el("span",{class:"file"},[el("button",{type:"button",class:"primary",text:caso.rows.length&&!caso.meta.exemplo?"Importar outra digitação":"Importar planilha de digitação"}),inp]),
+        EMB?el("button",{type:"button",text:"📁 Importar da pasta do Drive",title:"Importa a planilha da subpasta “03 Digitação” do processo, sem precisar baixar no computador",onclick:function(){window.importarDoDrive&&window.importarDoDrive();}}):null
         ]),resumo])]));
 }
 function vDig(v){
   if(!caso.rows.length){v.append(el("div",{class:"panel"},[el("h2",{text:"Nenhum lançamento"}),el("p",{class:"muted",text:"Importe a planilha de digitação na etapa 1."}),el("div",{},[el("button",{type:"button",class:"primary",text:"Ir para a importação",onclick:function(){ESTADO.tab="imp";render();}})])]));return;}
   var nIn=caso.rows.filter(function(r){return r.origem==="incluida";}).length,nZ=caso.rows.filter(function(r){return r.zerado;}).length;
+  var corte=idxEncerr(),temCorte=!!(caso.meta&&caso.meta.encerraApos)&&corte<caso.rows.length; // encerramento da digitação
   var coincDatas={}; M.paresConversao(caso.rows).pares.forEach(function(p){if(p.coincide&&p.banco)coincDatas[p.banco.data]=1;});
   /* pendências por linha e por posição (eventos faltantes) */
   var porLinha={},fantasmas=[];
@@ -1308,17 +1316,20 @@ function vDig(v){
     fantasmas.filter(function(f){return f.pos===i;}).forEach(linhaFantasma);
     faixas.filter(function(f){return f.pos===i;}).forEach(linhaLegal);
     var m=S.moe[i],b=S.base[i],ps=porLinha[r.id]||[],bloq=ps.some(function(p){return p.bloqueia;});
+    var pos=i>=corte; // linha após o encerramento da digitação: fora do cálculo e dos apêndices
     var editCel=el("td",{class:"c"},[r.origem!=="incluida"?el("button",{type:"button",class:"small",text:"Editar",title:"Corrigir a digitação desta linha (data, código, descrição, valor, ajuste manual…)",onclick:function(){pedirEditar(r);}}):null]);
     var acoes=el("td",{class:"c"},[]);
     if(r.origem==="incluida")acoes.append(el("button",{type:"button",class:"small",text:"Excluir",onclick:function(){caso.rows.splice(caso.rows.indexOf(r),1);registrar("Exclusão de linha incluída",r,"");render();}}));
     else if(r.zerado)acoes.append(el("button",{type:"button",class:"small",text:"Restaurar",title:r.just,onclick:function(){r.zerado=false;registrar("Restauração de valor",r,"");render();}}));
     else if(+r.val!==0)acoes.append(el("button",{type:"button",class:"small",text:"Zerar",onclick:function(){pedirZerar(r);}}));
+    if(pos)acoes.append(el("button",{type:"button",class:"small",text:"Reabrir",title:"Volta a considerar todas as linhas no cálculo",onclick:function(){reabrirDig();}}));
+    else if(r.origem!=="incluida")acoes.append(el("button",{type:"button",class:"small",text:"⚑ Encerrar aqui",title:"Encerra a digitação nesta linha. As linhas seguintes (ex.: abonos pagos após o encerramento da conta) não entram no recálculo nem nos apêndices.",onclick:function(){encerrarAqui(r);}}));
     var msgs=ps.map(function(p){return el("span",{class:"rowmsg"+(p.bloqueia?"":" alr"),text:(p.bloqueia?"Pendência: ":"Alerta: ")+p.msg});});
-    tb.append(el("tr",{class:(bloq?"err ":ps.length?"alr ":"")+(r.origem==="incluida"?"inc ":"")+(r.zerado?"zer":""),id:"row-"+r.id},[
+    tb.append(el("tr",{class:(bloq?"err ":ps.length?"alr ":"")+(r.origem==="incluida"?"inc ":"")+(r.zerado?"zer ":"")+(pos?"posenc":""),style:pos?"opacity:.5":null,id:"row-"+r.id},[
       editCel,
       el("td",{class:"num legend",text:String(i+1)}),el("td",{text:M.br(r.data)}),el("td",{text:r.cod}),el("td",{class:"desc"},[r.desc].concat(msgs)),celTrat(r,b),
       el("td",{class:"num v",text:r.origem==="incluida"?"—":fmt(r.val)}),
-      el("td",{class:"c"},[r.origem==="incluida"?pill("Incluída","p-acc"):r.zerado?pill("Zerado","p-warn"):r.editado?pill("Editado","p-acc"):""]),
+      el("td",{class:"c"},[pos?pill("Pós-encerr.","p-warn"):r.origem==="incluida"?pill("Incluída","p-acc"):r.zerado?pill("Zerado","p-warn"):r.editado?pill("Editado","p-acc"):""]),
       el("td",{class:"c"},[r.conv?el("span",{class:"pill p-warn",title:"Conversão aplicada pelo banco neste lançamento",text:"Banco: "+r.conv+(coincDatas[r.data]?" (= data legal)":"")}):""]),
       el("td",{class:"num",text:r.aj?fmt(r.aj):""}),
       el("td",{class:"num",text:r.origem==="incluida"?"":fmt(b.sf)}),
@@ -1328,6 +1339,10 @@ function vDig(v){
   });
   fantasmas.filter(function(f){return f.pos>=caso.rows.length;}).forEach(linhaFantasma);
   faixas.filter(function(f){return f.pos>=caso.rows.length;}).forEach(linhaLegal);
+  if(temCorte){var _ult=caso.rows[corte-1];v.append(el("div",{class:"panel",style:"margin-bottom:12px;border-color:var(--warn)"},[el("div",{style:"display:flex;gap:10px;align-items:center;flex-wrap:wrap"},[
+    el("b",{text:"⚑ Digitação encerrada na linha "+corte+" ("+M.br(_ult.data)+")."}),
+    el("span",{class:"legend",style:"flex:1;min-width:220px",text:"As "+(caso.rows.length-corte)+" linha(s) seguintes (ex.: abonos pagos após o encerramento da conta) não entram no recálculo nem nos apêndices."}),
+    el("button",{type:"button",class:"small",text:"Reabrir (considerar todas)",onclick:function(){reabrirDig();}})])]));}
   v.append(el("div",{class:"panel"},[el("h2",{text:"Digitação"}),
     el("div",{class:"scroll full"},[el("table",{},[el("thead",{},[el("tr",{},["Editar","#","Data","Código","Descrição","Tratamento","Valor (+/−)","Situação","Conversão","Valor p/ ajuste manual","Saldo banco","Microficha","Moeda","Ajustes"].map(function(h,k){return el("th",{class:[1,6,9,10].indexOf(k)>=0?"num":[0,5,7,8,11,12,13].indexOf(k)>=0?"c":""},[h]);}))]),tb])]),
     el("p",{class:"legend",style:"margin:0",text:"Linhas em vermelho têm pendência; tracejado indica onde falta um evento. A coluna Moeda mostra a moeda vigente na data e, abaixo, a moeda do registro quando divergem. Nas linhas com número de microficha, informe o saldo atual impresso na microficha."})]));
@@ -2093,6 +2108,54 @@ init();
       baixar(new Blob([merged],{type:"application/pdf"}),"Apendices_e_Anexos_"+((caso.meta&&caso.meta.proc)||"caso").replace(/[^\w.-]+/g,"_")+sufixoApend()+".pdf");
       concluido("PDF final (apêndices + anexo)",lista); stn("");
     }catch(e){ stn(""); toast("Não foi possível gerar o PDF final: "+e.message); }
+  };
+})();
+</script>
+
+<!-- Item 2: importar a digitação direto da pasta "03 Digitação" do processo no Drive (via FC Perícia) -->
+<script>
+(function(){
+  var REQS={},SEQ=0;
+  window.addEventListener("message",function(ev){
+    if(ev.origin!==location.origin)return;var d=ev.data;
+    if(!d||d.origem!=="fc-pericia"||!d.reqId||String(d.reqId).indexOf("dv")!==0)return;
+    var cb=REQS[d.reqId];if(cb){delete REQS[d.reqId];cb(d);}
+  });
+  function req(msg){return new Promise(function(resolve,reject){
+    var id="dv"+(++SEQ);REQS[id]=resolve;
+    try{window.parent.postMessage(Object.assign({origem:"motor-pasep",reqId:id},msg),location.origin);}catch(e){reject(e);return;}
+    setTimeout(function(){if(REQS[id]){delete REQS[id];reject(new Error("o FC Perícia não respondeu a tempo"));}},60000);
+  });}
+  function aplicarRows(rows){
+    var m=caso.meta.exemplo?casoVazio().meta:caso.meta;caso=casoVazio();caso.meta=m;caso.meta.exemplo=false;
+    caso.rows=rows.map(function(r){return linha(r);});render();toast(rows.length+" lançamentos importados do Drive.");
+  }
+  async function baixarEImportar(fid,nome){
+    try{
+      toast("Baixando “"+nome+"” do Drive…");
+      var r=await req({t:"baixar-digitacao",fileId:fid});
+      if(!r.ok||!r.b64){toast("Não foi possível baixar o arquivo: "+(r.erro||"erro"));return;}
+      var bin=atob(r.b64),u=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
+      var rows;try{rows=parseDigWb(u.buffer,"array");}catch(e){toast("Não foi possível ler o arquivo: "+e.message);return;}
+      if(caso.rows.length&&!caso.meta.exemplo)dialogo("Substituir a digitação","O caso atual tem "+caso.rows.length+" lançamentos e "+caso.log.length+" registros de ajuste, que serão descartados.",[],"Substituir",function(){aplicarRows(rows);});
+      else aplicarRows(rows);
+    }catch(e){toast("Não foi possível importar do Drive: "+e.message);}
+  }
+  window.importarDoDrive=async function(){
+    if(typeof EMB==="undefined"||!EMB){toast("A importação pelo Drive só funciona com a Calculadora aberta dentro do FC Perícia.");return;}
+    try{
+      var proc=(caso.meta&&caso.meta.proc)||EMB_PROC;
+      toast("Procurando a planilha na pasta do processo…");
+      var r=await req({t:"listar-digitacoes",num:proc});
+      if(!r.ok){toast("Não foi possível listar a pasta: "+(r.erro||"erro"));return;}
+      var files=r.files||[];
+      if(!files.length){dialogo("Nenhum arquivo em “03 Digitação”","Não há arquivos na subpasta de digitação deste processo no Drive. Envie a planilha pela tela de digitação da equipe ou importe do computador.",[],"Fechar",function(){});return;}
+      var opts=files.map(function(f){return [f.id,f.name+(f.modifiedTime?"  ·  "+new Date(f.modifiedTime).toLocaleDateString("pt-BR"):"")];});
+      dialogo("Importar da pasta do Drive","Escolha o arquivo da digitação na subpasta “03 Digitação” do processo.",[{k:"fid",label:"Arquivo",type:"select",opts:opts,v:opts[0][0]}],"Importar",function(x){
+        var nm=(files.filter(function(f){return f.id===x.fid;})[0]||{}).name||"";
+        baixarEImportar(x.fid,nm);
+      });
+    }catch(e){toast("Não foi possível importar do Drive: "+e.message);}
   };
 })();
 </script>
