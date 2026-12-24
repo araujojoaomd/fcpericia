@@ -1649,6 +1649,19 @@ function iniciaisAutor(nome){
 }
 function nomeSubpasta(p){return _sane(`${p.tribunal||'Sem tribunal'} - ${p.num} - ${p.autor||''}`);}
 function nomeArquivoAnexo(p,tipo,ext){return _sane(`${tipo} - ${p.num} - ${iniciaisAutor(p.autor)}`)+ext;}
+// Cada tipo de anexo vai pra uma subpasta própria dentro da pasta do processo.
+// Continua a numeração da esteira (00 Autos · 01 Pré-análise · 02 Diligência · 03 Digitação).
+const ANEXO_SUB={
+  'Laudo Pericial':'04 Laudo',
+  'Apêndices e Anexos':'05 Apêndices e Anexos',
+  'Resposta aos Quesitos':'06 Resposta aos Quesitos',
+  'Solicitação de Pagamento da 1ª Parcela':'07 Solicitações de Pagamento',
+  'Solicitação de Pagamento da 2ª Parcela':'07 Solicitações de Pagamento',
+  'Solicitação de Pagamento Integral':'07 Solicitações de Pagamento',
+  'Esclarecimentos Complementares':'08 Esclarecimentos',
+  'Diligência':'02 Diligência',
+  'Outros':'09 Outros'};
+function subpastaAnexo(tipo){return ANEXO_SUB[tipo]||'09 Outros';}
 async function driveBuscarSubpasta(nome,parent){
   const q=encodeURIComponent(`'${parent}' in parents and name='${nome.replace(/'/g,"\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
   const r=await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&supportsAllDrives=true&includeItemsFromAllDrives=true`,{headers:{Authorization:`Bearer ${accessToken}`}});
@@ -1685,6 +1698,7 @@ function atualizarPreviewAnexo(){
   const p=processos.find(x=>x.num===anexoProcNum);if(!p)return;
   const tipo=document.getElementById('an-tipo').value;
   const f=document.getElementById('an-file').files[0];
+  document.getElementById('an-pasta-preview').textContent=nomeSubpasta(p)+' › '+subpastaAnexo(tipo);
   document.getElementById('an-nome-preview').textContent=nomeArquivoAnexo(p,tipo,f?_ext(f.name):'');
 }
 async function salvarAnexo(){
@@ -1695,7 +1709,8 @@ async function salvarAnexo(){
   const nomeArq=nomeArquivoAnexo(p,tipo,_ext(f.name));
   const btn=document.getElementById('btn-salvar-anexo');btn.disabled=true;btn.textContent='⏳ Enviando...';
   try{
-    const subId=await driveAcharOuCriarSubpasta(p);
+    const procId=await driveAcharOuCriarSubpasta(p);          // pasta raiz do processo
+    const subId=await driveAcharOuCriarPasta(subpastaAnexo(tipo),procId); // subpasta por tipo
     const up=await driveUpload(f,nomeArq,subId);
     fecharModal('modal-anexo');
     toast('✅ Anexo enviado ao Drive!');
