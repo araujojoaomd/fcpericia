@@ -1255,7 +1255,7 @@ function fazerLogin(){
   });
 }
 
-function fazerLogout(){accessToken=null;processos=[];movs=[];alvaras=[];teses=[];peritos=[];tarefasManuais=[];listaAssuntos=[];listaVaras=[];listaJuizes=[];tjseProcessos=[];tjseMovs=[];document.getElementById('app').style.display='none';document.getElementById('login-screen').style.display='flex';document.getElementById('session-banner').style.display='none';}
+function fazerLogout(){accessToken=null;processos=[];movs=[];alvaras=[];teses=[];peritos=[];tarefasManuais=[];listaAssuntos=[];listaVaras=[];listaJuizes=[];tjseProcessos=[];tjseMovs=[];djenHist=[];document.getElementById('app').style.display='none';document.getElementById('login-screen').style.display='flex';document.getElementById('session-banner').style.display='none';}
 
 function handleApiError(status){
   if(status===401){
@@ -1290,6 +1290,7 @@ async function lerAbaDe(sheetId,aba){
 async function carregarTJSE(){
   try{tjseProcessos=await lerAbaDe(TJSE_SHEET_ID,'Processos');tjseMovs=await lerAbaDe(TJSE_SHEET_ID,'Movimentacoes');tjseErro='';}
   catch(e){tjseProcessos=[];tjseMovs=[];tjseErro=e.message;console.warn('TJSE:',e.message);}
+  await djenCarregarHist();
 }
 async function sheetsAppend(range,values){
   const r=await fetch(`${BASE_URL}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({values})});
@@ -1392,7 +1393,7 @@ function tjseParseData(s){
 }
 function tjseMovPerito(m){return /^(s|sim|true|1)/i.test(String(m.Envolve_Perito||'').trim());}
 function tjseMovAlvara(m){return /alvar/i.test(String(m.Tipo_Movimento||'')+' '+String(m.Descricao||''));}
-function tjseSetPeriodo(v){tjsePeriodo=parseInt(v)||0;renderAndamentoTJSE();}
+function tjseSetPeriodo(v){tjsePeriodo=parseInt(v)||0;renderAndamentoTJSE();renderDJEN();}
 function tjseSetFiltro(v){tjseFiltro=v;renderAndamentoTJSE();}
 function renderAndamentoTJSE(){
   const feed=document.getElementById('tjse-feed');if(!feed)return;
@@ -1427,7 +1428,41 @@ function renderAndamentoTJSE(){
 // API pública do CNJ, sem login. Só responde a conexões do Brasil, por isso roda no navegador do usuário.
 // Traz apenas o que é PUBLICADO: juntadas, conclusões e intimações pelo portal não aparecem aqui.
 const DJEN_API='https://comunicaapi.pje.jus.br/api/v1/comunicacao',DJEN_DIAS=15,DJEN_PAUSA=1500,DJEN_LS='djen_cache_v1',DJEN_LS_VISTAS='djen_vistas_v1';
-let djenRodando=false,djenProgresso='';
+// Histórico compartilhado: aba "DJEN" da planilha do Monitor TJSE. Chave: ID_DJEN (id da comunicação no CNJ).
+const DJEN_ABA='DJEN',DJEN_HDR=['ID_DJEN','Numero_Processo','Numero_Unico','Data_Disponibilizacao','Tipo_Documento','Orgao','Texto','Situacao','Data_Registro'];
+const DJEN_URL=`https://sheets.googleapis.com/v4/spreadsheets/${TJSE_SHEET_ID}`,DJEN_MAX_CEL=49000;
+let djenRodando=false,djenProgresso='',djenHist=[],djenHistErro='';
+function djenBR(iso){const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:String(iso||'');}
+function djenDeBR(br){const m=String(br||'').match(/^(\d{2})\/(\d{2})\/(\d{4})/);return m?`${m[3]}-${m[2]}-${m[1]}`:String(br||'');}
+async function djenSheets(caminho,metodo,corpo){
+  const r=await fetch(DJEN_URL+caminho,{method:metodo||'GET',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:corpo?JSON.stringify(corpo):undefined});
+  if(!r.ok){const e=new Error(r.status===403?'sem permissão para gravar na planilha do Monitor':'erro '+r.status);e.status=r.status;throw e;}
+  return r.json();
+}
+async function djenAbaExiste(){return ((await djenSheets('?fields=sheets.properties.title')).sheets||[]).some(x=>x.properties.title===DJEN_ABA);}
+async function djenCarregarHist(){
+  try{
+    djenHist=(await djenAbaExiste())?(await lerAbaDe(TJSE_SHEET_ID,DJEN_ABA)).map(x=>({id:String(x.ID_DJEN),num:String(x.Numero_Processo),data:djenDeBR(x.Data_Disponibilizacao),tipo:x.Tipo_Documento,orgao:x.Orgao,texto:x.Texto,cancelada:x.Situacao==='CANCELADA'})):[];
+    djenHistErro='';
+  }catch(e){djenHist=[];djenHistErro=e.message;console.warn('DJEN histórico:',e.message);}
+}
+// Grava só o que falta. Relê os IDs da aba antes de gravar, porque outro computador pode ter gravado há pouco.
+async function djenSalvarHist(itens,numUnico){
+  const conhecidas=new Map(djenHist.map(x=>[x.id,x]));
+  const pend=itens.filter(x=>!conhecidas.has(x.id)||(x.cancelada&&!conhecidas.get(x.id).cancelada));
+  if(!pend.length)return;
+  if(!(await djenAbaExiste())){
+    try{await djenSheets(':batchUpdate','POST',{requests:[{addSheet:{properties:{title:DJEN_ABA,gridProperties:{rowCount:100,columnCount:DJEN_HDR.length,frozenRowCount:1}}}}]});}
+    catch(e){if(!(await djenAbaExiste()))throw e;}
+  }
+  const ids=((await djenSheets(`/values/${DJEN_ABA}!A1:A`)).values||[]).map(l=>String(l[0]||''));
+  // RAW: o teor é texto de terceiros e não pode ser interpretado como fórmula.
+  if(!ids.length)await djenSheets(`/values/${DJEN_ABA}!A1:I1?valueInputOption=RAW`,'PUT',{values:[DJEN_HDR]});
+  const hoje=djenBR(djenISO(new Date())),novas=pend.filter(x=>!ids.includes(x.id));
+  if(novas.length)await djenSheets(`/values/${DJEN_ABA}!A:I:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,'POST',{values:novas.map(x=>[x.id,x.num,numUnico,djenBR(x.data),x.tipo,x.orgao,x.texto.length>DJEN_MAX_CEL?x.texto.slice(0,DJEN_MAX_CEL)+' [TEXTO CORTADO: limite da célula]':x.texto,x.cancelada?'CANCELADA':'ATIVA',hoje])});
+  for(const x of pend.filter(x=>x.cancelada&&ids.includes(x.id)))await djenSheets(`/values/${DJEN_ABA}!H${ids.indexOf(x.id)+1}?valueInputOption=RAW`,'PUT',{values:[['CANCELADA']]});
+  pend.forEach(x=>conhecidas.set(x.id,x));djenHist=[...conhecidas.values()];
+}
 function djenLer(k,padrao){try{return JSON.parse(localStorage.getItem(k))||padrao;}catch(e){return padrao;}}
 function djenGravar(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){console.warn('DJEN:',e.message);}}
 function djenISO(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
@@ -1435,7 +1470,8 @@ function djenTexto(html){const d=new DOMParser().parseFromString(String(html||''
 async function djenBuscar(numUnico,de,ate){
   const itens=[];
   for(let pag=1;pag<=10;pag++){
-    const q=new URLSearchParams({siglaTribunal:'TJSE',numeroProcesso:numUnico,dataDisponibilizacaoInicio:de,dataDisponibilizacaoFim:ate,itensPorPagina:'50',pagina:String(pag)});
+    const q=new URLSearchParams({siglaTribunal:'TJSE',numeroProcesso:numUnico,itensPorPagina:'50',pagina:String(pag)});
+    if(de){q.set('dataDisponibilizacaoInicio',de);q.set('dataDisponibilizacaoFim',ate);}
     const r=await fetch(DJEN_API+'?'+q);if(!r.ok)throw new Error('Erro '+r.status);
     const j=await r.json();if(!Array.isArray(j.items))throw new Error('Resposta inesperada');
     itens.push(...j.items);
@@ -1450,36 +1486,45 @@ async function djenVerificar(){
   djenRodando=true;
   const alvo=tjseProcessos.map(p=>({num:String(p.Numero_Processo||'').trim(),uni:String(p.Numero_Unico||'').replace(/\D/g,'')})).filter(p=>p.num&&p.uni.length===20);
   const hoje=new Date(),de=djenISO(new Date(hoje.getFullYear(),hoje.getMonth(),hoje.getDate()-DJEN_DIAS)),ate=djenISO(hoje);
-  const antes=djenLer(DJEN_LS,{}).itens||[],itens=[],falhas=[];let seguidas=0;
+  const antes=djenLer(DJEN_LS,{}).itens||[],itens=[],falhas=[];let seguidas=0,erroHist=djenHistErro,semPermissao=false;
+  const comHist=new Set(djenHist.map(x=>x.num));
   for(let i=0;i<alvo.length;i++){
     const p=alvo[i];djenProgresso=`Verificando ${i+1} de ${alvo.length}...`;renderDJEN();
     try{
       if(seguidas>=3)throw new Error('Consulta interrompida');
-      (await djenBuscar(p.uni,de,ate)).forEach(x=>itens.push({id:x.id,num:p.num,data:x.data_disponibilizacao,tipo:x.tipoDocumento||x.tipoComunicacao||'',orgao:x.nomeOrgao||'',texto:djenTexto(x.texto),cancelada:x.ativo===false||!!x.data_cancelamento}));
+      // Processo ainda sem histórico: traz todas as publicações, não só as dos últimos dias.
+      const achados=(await djenBuscar(p.uni,comHist.has(p.num)?de:'',ate)).map(x=>({id:String(x.id),num:p.num,data:x.data_disponibilizacao,tipo:x.tipoDocumento||x.tipoComunicacao||'',orgao:x.nomeOrgao||'',texto:djenTexto(x.texto),cancelada:x.ativo===false||!!x.data_cancelamento}));
+      itens.push(...achados.filter(x=>x.data>=de));
+      if(!semPermissao)try{await djenSalvarHist(achados,p.uni);}catch(e){erroHist=e.message;semPermissao=e.status===403;}
       seguidas=0;
     }catch(e){falhas.push(p.num);seguidas++;itens.push(...antes.filter(x=>x.num===p.num&&x.data>=de));}
     if(seguidas<3&&i<alvo.length-1)await new Promise(ok=>setTimeout(ok,DJEN_PAUSA));
   }
-  // Com falha, "dia" fica vazio: a próxima abertura do sistema tenta de novo.
-  djenGravar(DJEN_LS,{dia:falhas.length?'':ate,quando:Date.now(),falhas,semNumero:tjseProcessos.length-alvo.length,itens});
+  // Com falha, "dia" fica vazio: a próxima abertura do sistema tenta de novo. Falta de permissão não se resolve repetindo.
+  djenGravar(DJEN_LS,{dia:falhas.length||(erroHist&&!semPermissao)?'':ate,erroHist,quando:Date.now(),falhas,semNumero:tjseProcessos.length-alvo.length,itens});
   djenRodando=false;djenProgresso='';renderDJEN();
 }
-function djenMarcarVistas(){djenGravar(DJEN_LS_VISTAS,(djenLer(DJEN_LS,{}).itens||[]).map(x=>x.id));renderDJEN();}
+function djenMarcarVistas(){djenGravar(DJEN_LS_VISTAS,djenTodas().filter(x=>x.data>=djenLimiteNovas()).map(x=>x.id));renderDJEN();}
+function djenLimiteNovas(){return djenISO(new Date(Date.now()-DJEN_DIAS*86400000));}
+function djenTodas(){const m=new Map();[...djenHist,...(djenLer(DJEN_LS,{}).itens||[])].forEach(x=>m.set(String(x.id),x));return [...m.values()];}
 function djenNaPlanilha(x){return tjseMovs.some(m=>String(m.Numero_Processo)===x.num&&/^disponibiliza/i.test(String(m.Tipo_Movimento||''))&&tjseParseData(m.Data_Movimento)===tjseParseData(x.data));}
 function renderDJEN(){
   const box=document.getElementById('djen-box'),bd=document.getElementById('djen-badge');if(!box)return;
-  const c=djenLer(DJEN_LS,{}),vistas=new Set(djenLer(DJEN_LS_VISTAS,[]));
+  const c=djenLer(DJEN_LS,{}),vistas=new Set(djenLer(DJEN_LS_VISTAS,[]).map(String)),limNovas=djenLimiteNovas();
+  const nova=x=>x.data>=limNovas&&!vistas.has(String(x.id));
   const numSet=perfilAtual?new Set(processosFiltradosPorPerfil().map(p=>p.num)):null;
-  const lista=(c.itens||[]).filter(x=>!numSet||numSet.has(x.num)).sort((a,b)=>b.data.localeCompare(a.data));
-  const novas=lista.filter(x=>!vistas.has(x.id)).length;
+  const todas=djenTodas().filter(x=>!numSet||numSet.has(x.num)).sort((a,b)=>b.data.localeCompare(a.data));
+  const corte=tjsePeriodo?djenISO(new Date(Date.now()-tjsePeriodo*86400000)):'';
+  const lista=todas.filter(x=>x.data>=corte),novas=todas.filter(nova).length;
   bd.textContent=novas;bd.style.display=novas?'':'none';
   const autorDe=n=>{const p=processos.find(x=>x.num===n)||{};return p.autor||(tjseProcessos.find(x=>String(x.Numero_Processo)===n)||{}).Requerente||'';};
   const aviso=(c.falhas||[]).length?`<span style="color:var(--red)">${c.falhas.length} processo(s) sem resposta: ${c.falhas.map(mlEsc).join(', ')}</span>`:'';
   const semNum=c.semNumero?`<span style="color:var(--red)">${c.semNumero} processo(s) sem Numero_Unico válido</span>`:'';
+  const errH=c.erroHist?`<span style="color:var(--red)">Histórico não gravado: ${mlEsc(c.erroHist)}</span>`:'';
   box.innerHTML=`<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11px;margin-bottom:6px">
-      <b style="font-size:13px">Publicações no DJEN (${DJEN_DIAS} dias)</b>
+      <b style="font-size:13px">Publicações no DJEN</b>
       ${novas?`<span class="badge badge-red">${novas} nova(s)</span>`:''}
-      <span style="color:var(--faint)">${djenRodando?djenProgresso:(c.quando?'Verificado em '+new Date(c.quando).toLocaleString('pt-BR'):'Ainda não verificado')}</span>${aviso}${semNum}
+      <span style="color:var(--faint)">${djenRodando?djenProgresso:(c.quando?'Verificado em '+new Date(c.quando).toLocaleString('pt-BR'):'Ainda não verificado')}</span>${aviso}${semNum}${errH}
       <span style="margin-left:auto"></span>
       <button class="filter-select" onclick="djenVerificar()" ${djenRodando?'disabled':''}>Verificar agora</button>
       ${novas?'<button class="filter-select" onclick="djenMarcarVistas()">Marcar todas como vistas</button>':''}
@@ -1487,7 +1532,7 @@ function renderDJEN(){
         <td style="color:var(--muted);white-space:nowrap">${fmtD(x.data)}</td>
         <td><span class="mono">${mlEsc(x.num)}</span><div style="font-size:10px;color:var(--muted)">${mlEsc(autorDe(x.num))}</div></td>
         <td><details><summary style="cursor:pointer;font-weight:600;font-size:11px">${mlEsc(x.tipo)} <span style="font-weight:400;color:var(--muted)">${mlEsc(x.orgao)}</span></summary><div style="color:var(--muted);font-size:11px;margin-top:4px">${mlEsc(x.texto)}</div></details></td>
-        <td style="white-space:nowrap">${vistas.has(x.id)?'':'<span class="badge badge-red">Nova</span> '}${x.cancelada?'<span class="badge badge-gray">Cancelada</span> ':''}${/alvar[aá]/i.test(x.texto)?'<span class="badge badge-yellow">💰 Alvará</span> ':''}${/per[ií]ci|perit|laudo|honor[aá]rios periciais/i.test(x.texto)?'<span class="badge badge-purple">Perito</span> ':''}${djenNaPlanilha(x)?'':'<span class="badge badge-orange">Fora da planilha</span>'}</td>
+        <td style="white-space:nowrap">${nova(x)?'<span class="badge badge-red">Nova</span> ':''}${x.cancelada?'<span class="badge badge-gray">Cancelada</span> ':''}${/alvar[aá]/i.test(x.texto)?'<span class="badge badge-yellow">💰 Alvará</span> ':''}${/per[ií]ci|perit|laudo|honor[aá]rios periciais/i.test(x.texto)?'<span class="badge badge-purple">Perito</span> ':''}${djenNaPlanilha(x)?'':'<span class="badge badge-orange">Fora de Movimentacoes</span>'}</td>
       </tr>`).join('')+'</tbody></table></div>':(c.quando&&!djenRodando?'<div style="font-size:11px;color:var(--faint)">Nenhuma publicação localizada no período.</div>':''));
 }
 // ─── TAREFAS PENDENTES ────────────────────────────────────────────────────────
