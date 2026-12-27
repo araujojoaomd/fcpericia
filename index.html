@@ -1015,6 +1015,28 @@ tbody tr:nth-child(even){background:#fafafa}
   </div>
 </div>
 
+<!-- MODAL ENVIAR PRO PROTOCOLO (Fred / fcpericiajudicial) -->
+<div class="modal-overlay" id="modal-protocolo">
+  <div class="modal-box" style="max-width:640px">
+    <div class="modal-head"><div class="modal-title">📧 Enviar pro protocolo</div><button class="modal-close" onclick="fecharModal('modal-protocolo')">✕</button></div>
+    <div class="form-grid">
+      <div class="form-field"><label class="field-label">Processo</label><div class="field-readonly" id="pr-processo-display"></div></div>
+      <div class="form-field"><label class="field-label">Para</label><div class="field-readonly">fcpericiajudicial@gmail.com</div></div>
+      <div class="form-field"><label class="field-label">Arquivos a enviar (como link do Drive) *</label>
+        <div id="pr-arquivos" style="max-height:230px;overflow:auto;border:1px solid var(--gray3);border-radius:8px;padding:8px;font-size:12.5px">Carregando…</div>
+      </div>
+      <div class="form-field"><label class="field-label">Assunto *</label><input class="field-input" id="pr-assunto"></div>
+      <div class="form-field"><label class="field-label">Mensagem</label><textarea class="field-input" id="pr-corpo" rows="6" style="resize:vertical;font-family:inherit"></textarea>
+        <div style="font-size:10px;color:var(--muted);line-height:1.6">A <b>lista dos arquivos marcados, com os links</b>, é acrescentada automaticamente ao final. Ao enviar, cada arquivo é compartilhado (leitura) com o destinatário. Envio a partir de <b>araujo.joaomd@gmail.com</b>.</div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="modal-cancel" onclick="fecharModal('modal-protocolo')">Cancelar</button>
+      <button class="modal-save btn-blue" id="btn-enviar-protocolo" onclick="enviarProtocolo()">📧 Enviar ao Fred</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL GERAR PETIÇÃO -->
 <div class="modal-overlay" id="modal-peticao">
   <div class="modal-box" style="max-width:500px">
@@ -1103,7 +1125,7 @@ const MODELOS_LAUDO_FOLDER_ID='1YHKomVijPqWbHItFVAxz4P0l78YQdfKO'; // Modelos de
 const MODELOS_ANEXOS_FOLDER_ID='1nRMVgkf6aIWim6mZT0pllsShM_bqz5NO';
 const MODELOS_OUTROS_FOLDER_ID='120DaH_Q4SwBa08j46ByZoIG1hSKjfD-1'; // pasta de "Outros modelos" (PASEP)
 const REDIRECT=location.href.split('?')[0].split('#')[0];
-const SCOPES='https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive';
+const SCOPES='https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/gmail.send';
 const BASE_URL=`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}`;
 const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","adv_reu","vlr_causa","gratuidade","data_nomeacao","vlr_honorario","perito_assistente","etapa_atual","data_limite_etapa_atual","em_diligencia","vlr_proposta","tribunal","teor_sentenca","motivo_cancelamento",
   /* Esteira de Automação (Fase 1) */ "esteira_status",
@@ -1113,7 +1135,8 @@ const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","ad
   /* Relatório estruturado da pré-análise (JSON) — append no fim */ "preanalise_json",
   /* Digitação v2: pagamento (mandei=dig_disponibilizado_em, devolveram=dig_devolvido_em, paguei=dig_pago_em) — append no fim */ "dig_pago_em",
   /* Digitação v3: valor do pagamento (default R$200) — append no fim */ "dig_valor_pago",
-  /* Digitação v3: prazo pra concluir a digitação (informado ao solicitar) — append no fim */ "dig_prazo"];
+  /* Digitação v3: prazo pra concluir a digitação (informado ao solicitar) — append no fim */ "dig_prazo",
+  /* Protocolo: quando o laudo foi enviado por e-mail pro Fred (fcpericiajudicial) protocolar — append no fim */ "protocolo_enviado_em"];
 const HDR_M=["id","num_processo","tipo","etapa_nova","observacao","data_registro","tem_prazo","data_intimacao","prazo_dias","data_limite","data_inicio_diligencia","data_fim_diligencia","dias_diligencia"];
 const HDR_A=["id","num_processo","perc_alvara","vlr_recebido","data_recebimento","observacao","transferido_pa","data_transferencia","perc_imposto","perc_repasse_pa"];
 const HDR_T=["id","assunto","tese","ativo"];
@@ -1775,6 +1798,74 @@ async function abrirPastaProcesso(num){
   }catch(e){toast('❌ '+e.message,'error');}
 }
 
+// ─── ENVIAR PRO PROTOCOLO (e-mail pro Fred / fcpericiajudicial, via API do Gmail) ───
+const PROTOCOLO_DEST='fcpericiajudicial@gmail.com';
+// Subpastas de peças finais vasculhadas no modal (as mesmas do roteamento de anexos por tipo).
+const PROTOCOLO_SUBS=['04 Laudo','05 Apêndices e Anexos','06 Resposta aos Quesitos','07 Solicitações de Pagamento','08 Esclarecimentos','09 Outros'];
+let protocoloNum='';
+async function abrirModalProtocolo(num){
+  if(!DRIVE_ANEXOS_FOLDER_ID||!accessToken){toast('Faça login com o Google primeiro.','warn');return;}
+  const p=processos.find(x=>x.num===num);if(!p)return;
+  protocoloNum=num;
+  document.getElementById('pr-processo-display').textContent=`${num} — ${p.autor||''}`;
+  document.getElementById('pr-assunto').value=`Processo nº ${num} — ${p.autor||''} · Laudo para protocolo`;
+  document.getElementById('pr-corpo').value=`Fred, segue o laudo pericial e os documentos do processo nº ${num} (${p.autor||''}) para protocolo nos autos.\n\nPor favor, protocolar e me confirmar. Qualquer dúvida, à disposição.\nAtt., João Marcelo`;
+  document.getElementById('pr-arquivos').innerHTML='Carregando arquivos…';
+  abrirModal('modal-protocolo');
+  try{
+    const procId=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+    if(!procId){document.getElementById('pr-arquivos').innerHTML='<div style="color:var(--muted)">A pasta do processo ainda não existe no Drive — anexe o laudo/apêndices primeiro (botão “+ Anexo”).</div>';return;}
+    const linhaArq=(f,on)=>`<label style="display:flex;align-items:center;gap:7px;padding:3px 0;cursor:pointer"><input type="checkbox" class="pr-file"${on?' checked':''} data-id="${mlAttr(f.id)}" data-name="${mlAttr(f.name)}" data-link="${mlAttr(f.webViewLink||('https://drive.google.com/file/d/'+f.id+'/view'))}"> <span>📄 ${mlEsc(f.name)}</span></label>`;
+    let html='';
+    for(const sub of PROTOCOLO_SUBS){
+      const subId=await driveBuscarSubpasta(sub,procId);if(!subId)continue;
+      const files=(await driveListarPasta(subId)).filter(f=>f.mimeType!=='application/vnd.google-apps.folder');
+      if(!files.length)continue;
+      html+=`<div style="font-size:10.5px;font-weight:700;color:var(--faint);margin:7px 0 2px;text-transform:uppercase;letter-spacing:.04em">${mlEsc(sub)}</div>`+files.map(f=>linhaArq(f,true)).join('');
+    }
+    // Raiz: peças antigas que ficaram soltas (desmarcadas por padrão)
+    const raiz=(await driveListarPasta(procId)).filter(f=>f.mimeType!=='application/vnd.google-apps.folder'&&!/\.json$/i.test(f.name));
+    if(raiz.length)html+=`<div style="font-size:10.5px;font-weight:700;color:var(--faint);margin:7px 0 2px;text-transform:uppercase;letter-spacing:.04em">Raiz da pasta</div>`+raiz.map(f=>linhaArq(f,false)).join('');
+    document.getElementById('pr-arquivos').innerHTML=html||'<div style="color:var(--muted)">Nenhuma peça final encontrada. Anexe o laudo/apêndices primeiro (botão “+ Anexo”).</div>';
+  }catch(e){document.getElementById('pr-arquivos').innerHTML='<div style="color:#b91c1c">Erro ao listar: '+mlEsc(e.message)+'</div>';}
+}
+// Compartilha o arquivo com o destinatário (leitura). Erros (ex.: já compartilhado) não travam o envio.
+async function driveCompartilharLeitura(fileId,email){
+  try{
+    await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}/permissions?sendNotificationEmail=false&supportsAllDrives=true`,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({role:'reader',type:'user',emailAddress:email})});
+  }catch(e){}
+}
+// Envia um e-mail de texto simples pela API do Gmail, como a conta logada.
+async function gmailEnviar(to,assunto,corpo){
+  const subjEnc='=?UTF-8?B?'+btoa(unescape(encodeURIComponent(assunto)))+'?=';
+  const bodyB64=btoa(unescape(encodeURIComponent(corpo)));
+  const mime=`To: ${to}\r\nSubject: ${subjEnc}\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset="UTF-8"\r\nContent-Transfer-Encoding: base64\r\n\r\n${bodyB64}`;
+  const raw=btoa(mime).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send',{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({raw})});
+  if(!r.ok){if(r.status===401||r.status===403){const t=await r.text();throw new Error('sem permissão de envio do Gmail — saia e entre de novo pra aprovar o acesso ('+r.status+'). '+t.slice(0,120));}const t=await r.text();throw new Error('Gmail '+r.status+': '+t.slice(0,160));}
+  return await r.json();
+}
+async function enviarProtocolo(){
+  const p=processos.find(x=>x.num===protocoloNum);if(!p)return;
+  const checks=[...document.querySelectorAll('#pr-arquivos .pr-file:checked')];
+  if(!checks.length){toast('Marque ao menos um arquivo.','warn');return;}
+  const assunto=document.getElementById('pr-assunto').value.trim();
+  if(!assunto){toast('Informe o assunto.','warn');return;}
+  const corpo=document.getElementById('pr-corpo').value;
+  const btn=document.getElementById('btn-enviar-protocolo');btn.disabled=true;btn.textContent='⏳ Enviando…';
+  try{
+    for(const c of checks)await driveCompartilharLeitura(c.dataset.id,PROTOCOLO_DEST);
+    const lista=checks.map(c=>`• ${c.dataset.name}\n  ${c.dataset.link}`).join('\n');
+    const corpoFinal=corpo.replace(/\s+$/,'')+'\n\nArquivos:\n'+lista;
+    await gmailEnviar(PROTOCOLO_DEST,assunto,corpoFinal);
+    await salvarProcessoCampos(protocoloNum,{protocolo_enviado_em:_hojeISO()});
+    fecharModal('modal-protocolo');
+    toast('📧 Enviado pro Fred ('+PROTOCOLO_DEST+')!');
+    pasepRenderEtapa();
+  }catch(e){toast('❌ '+e.message,'error');}
+  finally{btn.disabled=false;btn.textContent='📧 Enviar ao Fred';}
+}
+
 
 // ─── MOTOR DE CÁLCULO PASEP (módulo em /motor/, mesma origem) ────────────────
 const MOTOR_URL='motor/index.html';
@@ -1996,7 +2087,7 @@ const PASEP_ETAPAS=[
   {k:'calculo',n:3,t:'Cálculo PASEP',s:'Calculadora do PASEP',pastas:[
     {sub:SUBPASTA_CALC,desc:'Caso salvo pela Calculadora e apêndices baixados. Somente leitura aqui: os arquivos são gravados pela própria Calculadora.',envio:false}]},
   {k:'modelos',n:4,t:'Modelos de documento',s:'Laudo, quesitos e peças',pastas:[
-    {sub:'',desc:'Peças finais na raiz da pasta do processo (laudo, apêndices, quesitos, petições). Para anexar uma peça final, use “+ Anexo” na tela de Processos.',envio:false}]}
+    {sub:'',desc:'Peças finais nas subpastas por tipo (04 Laudo, 05 Apêndices e Anexos, 06 Resposta aos Quesitos, 07 Solicitações de Pagamento…). Use “+ Anexo” na tela de Processos para anexar — cada tipo vai pra sua subpasta. Depois, “📧 Enviar pro protocolo” manda os links pro Fred.',envio:false}]}
 ];
 let pasepNum='',pasepEtapa='preanalise',pasepReq=0;
 const pasepCache={}; // num -> {proc, subs:{nome:id}, arquivos:{nome:[...]}}
@@ -2300,11 +2391,17 @@ function pasepAcoesEtapa(e,num){
   if(e.k==='preanalise')return pasepPrePainel(num);
   if(e.k==='digitacao')return pasepDigPainel(num);
   if(e.k==='calculo')return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px"><button class="primary-btn btn-blue" onclick="pasepAbrirCalculadora('${n}')">∑ Abrir na Calculadora do PASEP</button></div>`;
-  if(e.k==='modelos')return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
+  if(e.k==='modelos'){
+    const pm=processos.find(x=>x.num===num)||{};
+    const envProt=String(pm.protocolo_enviado_em||'').trim();
+    const statusProt=envProt?`<div style="font-size:11px;color:#166534;background:#dcfce7;border-radius:7px;padding:6px 9px;margin-bottom:10px">✓ Enviado pro protocolo (${PROTOCOLO_DEST}) em <b>${mlEsc(_dataBR(envProt))}</b>. Pode reenviar se precisar.</div>`:'';
+    return statusProt+`<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">
     <button class="primary-btn btn-blue" onclick="pasepAbrirModelos('pasep')">Simulador do modelo de laudo</button>
     <button class="act-btn act-gray" onclick="pasepAbrirModelos('todos')">Modelos de Laudos</button>
     <button class="act-btn act-gray" onclick="pasepAbrirModelos('outros')">Outros modelos</button>
-    <button class="act-btn act-purple" style="background:var(--purple-l);color:var(--purple)" onclick="abrirModalPeticao('${n}')">📄 Gerar Documentos</button></div>`;
+    <button class="act-btn act-purple" style="background:var(--purple-l);color:var(--purple)" onclick="abrirModalPeticao('${n}')">📄 Gerar Documentos</button>
+    <button class="act-btn" style="background:#dbeafe;color:#1d4ed8;border-color:#1d4ed8" onclick="abrirModalProtocolo('${n}')">📧 Enviar pro protocolo</button></div>`;
+  }
   return '';
 }
 function pasepAbrirCalculadora(num){if(motorNum===num)abrirMotor();else abrirMotor(num);}
