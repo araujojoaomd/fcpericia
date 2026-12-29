@@ -798,7 +798,8 @@ tbody tr:nth-child(even){background:#fafafa}
       <div class="form-field"><label class="field-label">Nº do Processo *</label><input class="field-input" id="f-num"><div id="f-num-aviso" style="display:none;margin-top:4px;color:var(--red);font-size:11px"></div></div>
       <div class="form-field half"><label class="field-label">Assunto</label><select class="field-select" id="f-assunto" onchange="onChangeAssuntoProc()"></select></div>
       <div class="form-field half"><label class="field-label">Perito Assistente</label><select class="field-select" id="f-perito-ass"><option value="">Selecione...</option></select></div>
-      <div class="form-field"><label class="field-label">Autor</label><input class="field-input" id="f-autor-proc"></div>
+      <div class="form-field"><label class="field-label">Autor</label><input class="field-input" id="f-autor-proc"><label class="check-label" style="margin-top:7px;font-size:12px"><input type="checkbox" id="f-multi-autor" onchange="toggleMultiAutor()"> 👥 Múltiplos autores (litisconsórcio)</label></div>
+      <div class="form-field" id="f-autores-wrap" style="display:none"><label class="field-label">Demais autores</label><div id="f-autores-list"></div><button type="button" class="act-btn act-gray" style="margin-top:4px" onclick="addAutorRow('')">+ Adicionar autor</button><div style="font-size:10px;color:var(--faint);margin-top:5px">O "Autor" acima é o principal (1º). Liste aqui os demais — cada autor terá sua própria digitação, cálculo e laudo.</div></div>
       <div class="form-field"><label class="field-label">Réu</label><input class="field-input" id="f-reu"></div>
       <div class="form-field half"><label class="field-label">Tribunal</label><input class="field-input" id="f-tribunal" list="dl-tribunais" placeholder="Ex.: TJPE, TRF5..."><datalist id="dl-tribunais"></datalist></div>
       <div class="form-field half"><label class="field-label">Vara</label><select class="field-select" id="f-vara-proc" onchange="onChangeVaraProc()"><option value="">Selecione…</option></select></div>
@@ -1154,7 +1155,8 @@ const HDR_P=["num","autor","reu","assunto","teses","vara","juiz","adv_autor","ad
   /* Digitação v2: pagamento (mandei=dig_disponibilizado_em, devolveram=dig_devolvido_em, paguei=dig_pago_em) — append no fim */ "dig_pago_em",
   /* Digitação v3: valor do pagamento (default R$200) — append no fim */ "dig_valor_pago",
   /* Digitação v3: prazo pra concluir a digitação (informado ao solicitar) — append no fim */ "dig_prazo",
-  /* Protocolo: quando o laudo foi enviado por e-mail pro Fred (fcpericiajudicial) protocolar — append no fim */ "protocolo_enviado_em"];
+  /* Protocolo: quando o laudo foi enviado por e-mail pro Fred (fcpericiajudicial) protocolar — append no fim */ "protocolo_enviado_em",
+  /* Multi-autor (litisconsórcio): lista JSON de todos os autores quando >1; vazio p/ autor único — append no fim */ "autores"];
 const HDR_M=["id","num_processo","tipo","etapa_nova","observacao","data_registro","tem_prazo","data_intimacao","prazo_dias","data_limite","data_inicio_diligencia","data_fim_diligencia","dias_diligencia"];
 const HDR_A=["id","num_processo","perc_alvara","vlr_recebido","data_recebimento","observacao","transferido_pa","data_transferencia","perc_imposto","perc_repasse_pa"];
 const HDR_T=["id","assunto","tese","ativo"];
@@ -3404,8 +3406,9 @@ function renderProcessos(){
             ${encerrado?'<span class="badge badge-green">✓ Encerrado</span>':''}
             ${cancelado?'<span class="badge" style="background:var(--red-ll);color:var(--red)">✕ Cancelado</span>':''}
             ${tPend?`<span class="badge badge-orange" title="Tarefas manuais pendentes">📌 ${tPend} tarefa(s)</span>`:''}
+            ${tagAutores(p)}
           </div>
-          <div class="proc-autor">${p.autor}</div>
+          <div class="proc-autor">${ehMultiAutor(p)?autorResumo(p):p.autor}</div>
           <div class="proc-reu">✕ ${p.reu}</div>
           ${p.teses?`<div style="font-size:10px;color:var(--purple);margin-bottom:4px">Teses: ${p.teses}</div>`:''}
           <div class="proc-meta"><span>🏛 ${p.tribunal||'—'}</span><span>⚖ ${p.vara}</span><span>👨‍⚖️ ${p.juiz}</span><span>👤 ${p.perito_assistente||'—'}</span></div>
@@ -3780,6 +3783,38 @@ function abrirModal(id){document.getElementById(id).classList.add('open');}
 function fecharModal(id){document.getElementById(id).classList.remove('open');}
 document.querySelectorAll('.modal-overlay').forEach(el=>el.addEventListener('click',e=>{if(e.target===el)fecharModal(el.id);}));
 
+// ─── MULTI-AUTOR (litisconsórcio) ────────────────────────────────────────────
+// Lista de autores de um processo: JSON em p.autores quando >1; senão [p.autor].
+function autoresDe(p){
+  if(!p)return[];
+  try{const a=JSON.parse(p.autores||'');if(Array.isArray(a)&&a.length)return a.map(s=>String(s).trim()).filter(Boolean);}catch(e){}
+  return p.autor?[String(p.autor).trim()]:[];
+}
+function ehMultiAutor(p){return autoresDe(p).length>1;}
+function tagAutores(p){const n=autoresDe(p).length;return n>1?`<span class="badge badge-purple" title="Litisconsórcio — ${n} autores (laudo por autor)">👥 ${n} autores</span>`:'';}
+function autorResumo(p){const a=autoresDe(p);return a.length>1?`${a[0]} e outros`:(p.autor||'');}
+// Rótulo da subpasta de um autor: "01 - NOME", "02 - NOME"… (ordem da lista).
+function subpastaAutor(p,nome){const a=autoresDe(p);const i=a.indexOf(nome);const n=(i>=0?i:0)+1;return String(n).padStart(2,'0')+' - '+_sane(String(nome||''));}
+function addAutorRow(nome){
+  const list=document.getElementById('f-autores-list');if(!list)return;
+  const row=document.createElement('div');row.className='autor-row';row.style.cssText='display:flex;gap:6px;margin-bottom:6px';
+  row.innerHTML='<input class="field-input" style="flex:1" placeholder="Nome do autor" value="'+String(nome||'').replace(/"/g,'&quot;')+'"><button type="button" class="act-btn act-red" title="Remover" onclick="this.closest(\'.autor-row\').remove()">×</button>';
+  list.appendChild(row);
+}
+function toggleMultiAutor(){
+  const on=document.getElementById('f-multi-autor').checked;
+  document.getElementById('f-autores-wrap').style.display=on?'':'none';
+  if(on&&!document.querySelectorAll('#f-autores-list .autor-row').length)addAutorRow('');
+}
+// Lista final dos autores do formulário (principal + demais); [] quando não é multi.
+function getAutoresForm(){
+  if(!document.getElementById('f-multi-autor').checked)return[];
+  const principal=document.getElementById('f-autor-proc').value.trim();
+  const demais=[...document.querySelectorAll('#f-autores-list input')].map(i=>i.value.trim()).filter(Boolean);
+  const todos=[principal,...demais].filter(Boolean);
+  return todos.length>1?todos:[];
+}
+
 // PROCESSO
 function abrirModalProcesso(modo,num){
   modoProc=modo;
@@ -3797,6 +3832,7 @@ function abrirModalProcesso(modo,num){
     document.getElementById('f-vlr-proposta').value='';carregarTesesProc(selA.value,[]);
     document.getElementById('f-teor').value='';
     document.getElementById('f-etapa-display').textContent='Apresentar Proposta de Honorários';
+    document.getElementById('f-multi-autor').checked=false;document.getElementById('f-autores-list').innerHTML='';document.getElementById('f-autores-wrap').style.display='none';
   }else{
     const p=processos.find(x=>x.num===num);if(!p)return;
     document.getElementById('f-num').value=p.num;document.getElementById('f-autor-proc').value=p.autor;document.getElementById('f-reu').value=p.reu;
@@ -3809,6 +3845,11 @@ function abrirModalProcesso(modo,num){
     document.getElementById('f-tribunal').value=p.tribunal||'';
     document.getElementById('f-teor').value=p.teor_sentenca||'';
     carregarTesesProc(p.assunto||'',(p.teses||'').split(',').map(s=>s.trim()).filter(Boolean));
+    const aut=autoresDe(p),multi=aut.length>1;
+    document.getElementById('f-autores-list').innerHTML='';
+    document.getElementById('f-multi-autor').checked=multi;
+    document.getElementById('f-autores-wrap').style.display=multi?'':'none';
+    if(multi)aut.slice(1).forEach(addAutorRow);
   }
   abrirModal('modal-processo');
 }
@@ -4220,7 +4261,7 @@ function verDetalhe(num){
     </div>
     ${paPend>0?`<div style="background:var(--orange-ll);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:var(--orange);font-weight:600">A Transferir ao PA: ${fmt(paPend)}</div>`:''}
     ${nv(p.vlr_proposta)>0?`<div style="background:var(--blue-ll);border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:var(--blue)">Proposta do Perito: <strong>${fmt(p.vlr_proposta)}</strong> / Confirmado: <strong>${fmt(hon)}</strong> / Diferença: <strong style="color:${nv(hon)-nv(p.vlr_proposta)<0?'var(--green)':'var(--red-l)'}">${fmt(Math.abs(nv(hon)-nv(p.vlr_proposta)))}</strong></div>`:''}
-    ${[['Autor',p.autor],['Réu',p.reu],['Assunto',p.assunto],['Teses',p.teses||'—'],['Tribunal',p.tribunal],['Vara',p.vara],['Juiz',p.juiz],['Adv. Autor',p.adv_autor],['Adv. Réu',p.adv_reu],['Valor da Causa',fmt(p.vlr_causa)],['Gratuidade',isBool(p.gratuidade)?'Sim':'Não'],['Perito Assistente',p.perito_assistente||'—'],['Etapa Atual',p.etapa_atual],['Prazo',fmtD(p.data_limite_etapa_atual)],['Em Diligência',isBool(p.em_diligencia)?'Sim':'Não']].map(([k,v])=>`<div class="detail-row"><span class="detail-key">${k}:</span><span>${v||'—'}</span></div>`).join('')}
+    ${[['Autor',ehMultiAutor(p)?tagAutores(p)+'<br>'+autoresDe(p).map((n,i)=>(i+1)+'. '+n).join('<br>'):p.autor],['Réu',p.reu],['Assunto',p.assunto],['Teses',p.teses||'—'],['Tribunal',p.tribunal],['Vara',p.vara],['Juiz',p.juiz],['Adv. Autor',p.adv_autor],['Adv. Réu',p.adv_reu],['Valor da Causa',fmt(p.vlr_causa)],['Gratuidade',isBool(p.gratuidade)?'Sim':'Não'],['Perito Assistente',p.perito_assistente||'—'],['Etapa Atual',p.etapa_atual],['Prazo',fmtD(p.data_limite_etapa_atual)],['Em Diligência',isBool(p.em_diligencia)?'Sim':'Não']].map(([k,v])=>`<div class="detail-row"><span class="detail-key">${k}:</span><span>${v||'—'}</span></div>`).join('')}
     ${p.teor_sentenca?`<div style="background:var(--surface,#f8fafc);border:1px solid var(--gray3);border-radius:8px;padding:10px 12px;margin-top:10px"><div style="font-size:10px;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">⚖ Teor da Sentença</div><div style="font-size:12px;white-space:pre-line">${p.teor_sentenca}</div></div>`:''}
     ${p.etapa_atual==='Cancelado'?`<div style="background:var(--red-ll);border-radius:8px;padding:10px 12px;margin-top:10px"><div style="font-size:10px;font-weight:700;color:var(--red);text-transform:uppercase;letter-spacing:.05em;margin-bottom:4px">✕ Processo Cancelado</div><div style="font-size:12px;white-space:pre-line">${p.motivo_cancelamento||'Sem motivo informado'}</div></div>`:''}
     <div class="section-label">Histórico de Movimentações</div>
@@ -4305,6 +4346,7 @@ async function salvarProcesso(){
   document.getElementById('f-num-aviso').style.display='none';
   const existente=modoProc==='editar'?processos.find(p=>p.num===num):null;
   const core={num,autor:document.getElementById('f-autor-proc').value,reu:document.getElementById('f-reu').value,assunto:document.getElementById('f-assunto').value,teses:getTesesProc().join(', '),vara:document.getElementById('f-vara-proc').value,juiz:document.getElementById('f-juiz').value,adv_autor:document.getElementById('f-adv-autor').value,adv_reu:document.getElementById('f-adv-reu').value,vlr_causa:document.getElementById('f-vlr-causa').value,gratuidade:boolStr(document.getElementById('f-gratuidade').checked),data_nomeacao:document.getElementById('f-data-nom').value,vlr_honorario:document.getElementById('f-vlr-hon').value,perito_assistente:document.getElementById('f-perito-ass').value,etapa_atual:modoProc==='novo'?'Apresentar Proposta de Honorários':(existente?.etapa_atual||'Apresentar Proposta de Honorários'),data_limite_etapa_atual:modoProc==='novo'?'':(existente?.data_limite_etapa_atual||''),em_diligencia:modoProc==='novo'?'FALSE':(existente?.em_diligencia||'FALSE'),vlr_proposta:document.getElementById('f-vlr-proposta').value,tribunal:document.getElementById('f-tribunal').value,teor_sentenca:document.getElementById('f-teor').value,motivo_cancelamento:existente?.motivo_cancelamento||''};
+  const autoresForm=getAutoresForm();core.autores=autoresForm.length>1?JSON.stringify(autoresForm):'';
   // Preserva as colunas da esteira/digitação/pré-análise ao editar; no cadastro novo já deixa a pré-análise pendente
   const obj=modoProc==='editar'?{...existente,...core}:{...core,preanalise_status:'pendente'};
   const btn=document.getElementById('btn-salvar-proc');btn.disabled=true;btn.textContent='⏳ Salvando...';
