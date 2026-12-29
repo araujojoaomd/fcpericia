@@ -1539,8 +1539,13 @@ async function djenVerificar(soPendentes){
   const fila=alvo.filter(p=>!soPendentes||!feitos[p.num]);
   if(!fila.length)return;
   djenRodando=true;
-  let itens=(c.itens||[]).filter(x=>x.data>=de),seguidas=0,erroHist=djenHistErro,semPermissao=false,semPub=(c.semPub||[]).filter(n=>feitos[n]);
-  const falhas=[],comHist=new Set(djenHist.map(x=>x.num));
+  const vistas=new Set(djenLer(DJEN_LS_VISTAS,[]).map(String));
+  let itens=(c.itens||[]).filter(x=>x.data>=de||(x.nova&&!vistas.has(String(x.id)))),seguidas=0,erroHist=djenHistErro,semPermissao=false,semPub=(c.semPub||[]).filter(n=>feitos[n]);
+  const novasAntes=new Set(itens.filter(x=>x.nova).map(x=>String(x.id)));
+  const falhas=[],conhecidas=new Set(djenHist.map(x=>x.id)),ultima=new Map();
+  // Última publicação gravada de cada processo. Como nunca é posterior à última verificação, buscar a partir dela não deixa
+  // intervalo, qualquer que seja o tempo sem abrir o sistema e o computador usado.
+  djenHist.forEach(x=>{if(x.data>(ultima.get(x.num)||''))ultima.set(x.num,x.data);});
   const gravar=()=>djenGravar(DJEN_LS,{dia:ate,feitos,erroHist,quando:Date.now(),falhas,semPub,invalidos,itens});
   for(let i=0;i<fila.length&&accessToken;i++){
     const p=fila[i];djenProgresso=`Verificando ${i+1} de ${fila.length}... mantenha o sistema aberto`;
@@ -1551,13 +1556,13 @@ async function djenVerificar(soPendentes){
       if(!p.uni){p.uni=await djenDescobrirCNJ(p.num);await djenPausa();}
       if(!p.uni)semPub.push(p.num);
       else{
-        // Processo ainda sem histórico: traz todas as publicações, não só as dos últimos dias.
-        const filtro={numeroProcesso:p.uni};if(comHist.has(p.num)||djenHistErro){filtro.dataDisponibilizacaoInicio=de;filtro.dataDisponibilizacaoFim=ate;}
-        const achados=(await djenBuscar(filtro)).map(x=>({id:String(x.id),num:p.num,uni:p.uni,data:x.data_disponibilizacao,tipo:x.tipoDocumento||x.tipoComunicacao||'',orgao:x.nomeOrgao||'',texto:djenTexto(x.texto),cancelada:x.ativo===false||!!x.data_cancelamento}));
+        // Processo ainda sem histórico: traz todas as publicações. Com histórico: desde a última gravada e, no mínimo, os últimos 15 dias.
+        const ult=ultima.get(p.num),filtro={numeroProcesso:p.uni};if(ult||djenHistErro){filtro.dataDisponibilizacaoInicio=ult&&ult<de?ult:de;filtro.dataDisponibilizacaoFim=ate;}
+        const achados=(await djenBuscar(filtro)).map(x=>({id:String(x.id),num:p.num,uni:p.uni,data:x.data_disponibilizacao,tipo:x.tipoDocumento||x.tipoComunicacao||'',orgao:x.nomeOrgao||'',texto:djenTexto(x.texto),cancelada:x.ativo===false||!!x.data_cancelamento,nova:(!!ult&&!conhecidas.has(String(x.id)))||novasAntes.has(String(x.id))}));
         const antes=djenHist.length;let salvo=true;
         if(!semPermissao)try{await djenSalvarHist(achados,p.uni);}catch(e){erroHist=e.message;semPermissao=e.status===403;salvo=semPermissao;}
         const ids=new Set(achados.map(x=>x.id)),nItens=itens.length;
-        itens=[...itens.filter(x=>!ids.has(String(x.id))),...achados.filter(x=>x.data>=de)];
+        itens=[...itens.filter(x=>!ids.has(String(x.id))),...achados.filter(x=>x.data>=de||x.nova)];
         if(djenHist.length!==antes||itens.length!==nItens)renderDJEN();
         if(!salvo)throw new Error('Histórico não gravado');
       }
@@ -1568,7 +1573,7 @@ async function djenVerificar(soPendentes){
   }
   gravar();djenRodando=false;djenProgresso='';renderDJEN();
 }
-function djenMarcarVistas(){djenGravar(DJEN_LS_VISTAS,djenTodas().filter(x=>x.data>=djenLimiteNovas()).map(x=>x.id));renderDJEN();}
+function djenMarcarVistas(){djenGravar(DJEN_LS_VISTAS,djenTodas().filter(x=>x.nova||x.data>=djenLimiteNovas()).map(x=>x.id));renderDJEN();}
 function djenLimiteNovas(){return djenISO(new Date(Date.now()-DJEN_DIAS*86400000));}
 function djenTodas(){const m=new Map();[...djenHist,...(djenLer(DJEN_LS,{}).itens||[])].forEach(x=>m.set(String(x.id),x));return [...m.values()];}
 const DJEN_MAX_LINHAS=300;let djenLista=[],djenBusca='';
@@ -1577,13 +1582,13 @@ function djenAbrirTexto(el,i){if(el.open)el.querySelector('.djen-teor').textCont
 function renderDJEN(){
   const box=document.getElementById('djen-box'),bd=document.getElementById('djen-badge');if(!box)return;
   const c=djenLer(DJEN_LS,{}),vistas=new Set(djenLer(DJEN_LS_VISTAS,[]).map(String)),limNovas=djenLimiteNovas();
-  const nova=x=>x.data>=limNovas&&!vistas.has(String(x.id));
+  const nova=x=>(x.nova||x.data>=limNovas)&&!vistas.has(String(x.id));
   const numSet=perfilAtual?new Set(processosFiltradosPorPerfil().map(p=>p.num)):null;
   const autores=new Map([...tjseProcessos.map(p=>[String(p.Numero_Processo),p.Requerente||'']),...processos.map(p=>[String(p.num).trim(),p.autor||''])]);
   const autorDe=n=>String(autores.get(n)||'').trim();
   const todas=djenTodas().filter(x=>!numSet||numSet.has(x.num)).sort((a,b)=>b.data.localeCompare(a.data));
   const corte=tjsePeriodo?djenISO(new Date(Date.now()-tjsePeriodo*86400000)):'',busca=djenBusca.toLowerCase();
-  const lista=todas.filter(x=>x.data>=corte&&(!busca||(x.num+' '+autorDe(x.num)+' '+x.texto).toLowerCase().includes(busca))),novas=todas.filter(nova).length;
+  const lista=todas.filter(x=>(x.data>=corte||nova(x))&&(!busca||(x.num+' '+autorDe(x.num)+' '+x.texto).toLowerCase().includes(busca))),novas=todas.filter(nova).length;
   djenLista=lista.slice(0,DJEN_MAX_LINHAS);
   // "Fora de Movimentacoes" só faz sentido para os processos acompanhados na planilha do Monitor.
   const monitor=new Set(tjseProcessos.map(p=>String(p.Numero_Processo))),lancadas=new Set(tjseMovs.filter(m=>/^disponibiliza/i.test(String(m.Tipo_Movimento||''))).map(m=>m.Numero_Processo+'|'+tjseParseData(m.Data_Movimento)));
