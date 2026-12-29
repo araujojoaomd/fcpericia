@@ -300,7 +300,10 @@ tbody tr:nth-child(even){background:#fafafa}
     <button class="nav-btn" data-tab="processos" onclick="switchTab('processos')"><span>⊞</span> Processos</button>
     <button class="nav-btn" data-tab="tarefas" onclick="switchTab('tarefas')"><span>✓</span> Tarefas Pendentes</button>
     <button class="nav-btn" data-tab="movimentacoes" onclick="switchTab('movimentacoes')"><span>↺</span> Movimentações</button>
-    <button class="nav-btn" data-tab="tjse" onclick="switchTab('tjse')"><span>⚖</span> Andamento TJSE <b id="djen-badge" class="badge badge-red" style="display:none" title="Publicações do DJEN ainda não vistas"></b></button>
+    <div class="nav-sec">Movimentações do Judiciário</div>
+    <button class="nav-btn sub" data-tab="djen" onclick="switchTab('djen')"><span>📰</span> DJEN · todos os tribunais <b id="djen-badge" class="badge badge-red" style="display:none" title="Publicações do DJEN ainda não vistas"></b></button>
+    <button class="nav-btn sub" data-tab="tjse" onclick="switchTab('tjse')"><span>⚖</span> TJSE</button>
+    <div class="nav-sec" style="opacity:0"></div>
     <button class="nav-btn" data-tab="alvaras" onclick="switchTab('alvaras')"><span>₿</span> Honorários</button>
     <button class="nav-btn" data-tab="relatorios" onclick="switchTab('relatorios')"><span>▤</span> Relatórios</button>
     <button class="nav-btn" data-tab="config" onclick="switchTab('config')"><span>⚙</span> Tabelas de Cadastro</button>
@@ -524,6 +527,22 @@ tbody tr:nth-child(even){background:#fafafa}
         </div>
       </div>
 
+      <div id="tab-djen" class="tab-content" style="display:none">
+        <div class="topbar">
+          <div><div class="page-title">DJEN · todos os tribunais</div><p class="page-sub" style="margin:2px 0 0">Publicações no Diário de Justiça Eletrônico Nacional (TJSE, TJPE, TRF5…)</p></div>
+        </div>
+        <div class="filters">
+          <span class="sort-label">Período:</span>
+          <select class="filter-select" id="djen-periodo" onchange="djenSetPeriodo(this.value)">
+            <option value="7">Últimos 7 dias</option>
+            <option value="15" selected>Últimos 15 dias</option>
+            <option value="30">Últimos 30 dias</option>
+            <option value="0">Tudo</option>
+          </select>
+        </div>
+        <div id="djen-box"></div>
+      </div>
+
       <div id="tab-tjse" class="tab-content" style="display:none">
         <div class="topbar">
           <div><div class="page-title">Andamento TJSE</div><p class="page-sub" id="tjse-sub" style="margin:2px 0 0">Espelho das movimentações do tribunal (somente leitura)</p></div>
@@ -543,7 +562,6 @@ tbody tr:nth-child(even){background:#fafafa}
           </select>
           <span id="tjse-lastcons" style="margin-left:auto;font-size:11px;color:var(--faint)"></span>
         </div>
-        <div id="djen-box" style="margin-bottom:14px"></div>
         <div class="stats" id="tjse-stats"></div>
         <div id="tjse-feed"></div>
       </div>
@@ -1415,7 +1433,7 @@ function tjseParseData(s){
 }
 function tjseMovPerito(m){return /^(s|sim|true|1)/i.test(String(m.Envolve_Perito||'').trim());}
 function tjseMovAlvara(m){return /alvar/i.test(String(m.Tipo_Movimento||'')+' '+String(m.Descricao||''));}
-function tjseSetPeriodo(v){tjsePeriodo=parseInt(v)||0;renderAndamentoTJSE();renderDJEN();}
+function tjseSetPeriodo(v){tjsePeriodo=parseInt(v)||0;renderAndamentoTJSE();}
 function tjseSetFiltro(v){tjseFiltro=v;renderAndamentoTJSE();}
 function renderAndamentoTJSE(){
   const feed=document.getElementById('tjse-feed');if(!feed)return;
@@ -1576,8 +1594,9 @@ async function djenVerificar(soPendentes){
 function djenMarcarVistas(){djenGravar(DJEN_LS_VISTAS,djenTodas().filter(x=>x.nova||x.data>=djenLimiteNovas()).map(x=>x.id));renderDJEN();}
 function djenLimiteNovas(){return djenISO(new Date(Date.now()-DJEN_DIAS*86400000));}
 function djenTodas(){const m=new Map();[...djenHist,...(djenLer(DJEN_LS,{}).itens||[])].forEach(x=>m.set(String(x.id),x));return [...m.values()];}
-const DJEN_MAX_LINHAS=300;let djenLista=[],djenBusca='';
+const DJEN_MAX_LINHAS=300;let djenLista=[],djenBusca='',djenPeriodo=15;
 function djenSetBusca(v){djenBusca=String(v||'').trim();renderDJEN();}
+function djenSetPeriodo(v){djenPeriodo=parseInt(v)||0;renderDJEN();}
 function djenAbrirTexto(el,i){if(el.open)el.querySelector('.djen-teor').textContent=djenLista[i].texto;}
 function renderDJEN(){
   const box=document.getElementById('djen-box'),bd=document.getElementById('djen-badge');if(!box)return;
@@ -1587,7 +1606,7 @@ function renderDJEN(){
   const autores=new Map([...tjseProcessos.map(p=>[String(p.Numero_Processo),p.Requerente||'']),...processos.map(p=>[String(p.num).trim(),p.autor||''])]);
   const autorDe=n=>String(autores.get(n)||'').trim();
   const todas=djenTodas().filter(x=>!numSet||numSet.has(x.num)).sort((a,b)=>b.data.localeCompare(a.data));
-  const corte=tjsePeriodo?djenISO(new Date(Date.now()-tjsePeriodo*86400000)):'',busca=djenBusca.toLowerCase();
+  const corte=djenPeriodo?djenISO(new Date(Date.now()-djenPeriodo*86400000)):'',busca=djenBusca.toLowerCase();
   const lista=todas.filter(x=>(x.data>=corte||nova(x))&&(!busca||(x.num+' '+autorDe(x.num)+' '+x.texto).toLowerCase().includes(busca))),novas=todas.filter(nova).length;
   djenLista=lista.slice(0,DJEN_MAX_LINHAS);
   // "Fora de Movimentacoes" só faz sentido para os processos acompanhados na planilha do Monitor.
