@@ -352,6 +352,7 @@ tbody tr:nth-child(even){background:#fafafa}
             <button class="act-btn act-gray" onclick="abrirPastaProcesso(motorNum)">📎 Pasta</button>
             <button class="primary-btn btn-blue" onclick="motorTrocarCaso()">Abrir outro caso</button>
           </div>
+          <div id="motor-autores-bar" style="display:none;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px;padding:8px 10px;background:var(--purple-l);border:1px solid #c4b5fd;border-radius:9px"></div>
           <iframe id="motor-frame" title="Calculadora do PASEP" style="width:100%;height:calc(100vh - 150px);border:1px solid var(--gray3);border-radius:10px;background:#fff"></iframe>
         </div>
       </div>
@@ -1902,6 +1903,7 @@ const MOTOR_CASO='Motor_PASEP_caso.json';
 const MOTOR_CONFIG='Motor_PASEP_configuracao_equipe.json';
 const SUBPASTA_CALC='Calculadora PASEP';
 let motorNum='';
+let motorAutor='';  // multi-autor: autor selecionado p/ o cálculo aberto ('' = autor único)
 function motorProcsBusca(){
   const q=(document.getElementById('motor-q')||{value:''}).value.toLowerCase().trim();
   return processosPasep()
@@ -1929,15 +1931,42 @@ function abrirMotor(num){
     num='';
   }
   if(!num){ // volta ao buscador
-    motorNum='';const fr=document.getElementById('motor-frame');if(fr)fr.src='about:blank';
+    motorNum='';motorAutor='';const fr=document.getElementById('motor-frame');if(fr)fr.src='about:blank';
+    const bar=document.getElementById('motor-autores-bar');if(bar){bar.style.display='none';bar.innerHTML='';}
     caso.style.display='none';busca.style.display='block';motorRenderBusca();return;
   }
   motorNum=num;
   const p=processos.find(x=>x.num===num);
-  document.getElementById('motor-cur-autor').textContent=p?(p.autor||'(sem autor)'):num;
+  const aut=p?autoresDe(p):[];
+  motorAutor=aut.length>1?aut[0]:'';   // multi-autor: começa no 1º autor
+  document.getElementById('motor-cur-autor').textContent=(p?(p.autor||'(sem autor)'):num)+((motorAutor&&motorAutor!==(p&&p.autor||''))?' — '+motorAutor:'');
   document.getElementById('motor-cur-num').textContent=p?((p.tribunal?p.tribunal+' · ':'')+num):num;
   busca.style.display='none';caso.style.display='block';
-  document.getElementById('motor-frame').src=`${MOTOR_URL}?fc=1&proc=${encodeURIComponent(num)}&v=${Date.now()}`;
+  _motorPintarAutores();
+  document.getElementById('motor-frame').src=`${MOTOR_URL}?fc=1&proc=${encodeURIComponent(num)}&autor=${encodeURIComponent(motorAutor)}&v=${Date.now()}`;
+}
+// Barra de autores (só aparece em processo com >1 autor): troca o autor do cálculo.
+function _motorPintarAutores(){
+  const bar=document.getElementById('motor-autores-bar');if(!bar)return;
+  const p=processos.find(x=>x.num===motorNum),aut=p?autoresDe(p):[];
+  if(aut.length<2){bar.style.display='none';bar.innerHTML='';return;}
+  bar.style.display='flex';
+  bar.innerHTML='<span style="font-size:11px;font-weight:700;color:var(--purple)">👥 Autor do cálculo:</span>'+
+    aut.map((n,i)=>`<button type="button" class="${n===motorAutor?'primary-btn btn-blue':'act-btn act-gray'}" style="font-size:12px;padding:5px 10px" onclick="motorTrocarAutor('${n.replace(/'/g,"\\'")}')">${i+1}. ${mlEsc(n)}</button>`).join('')+
+    '<span style="font-size:10.5px;color:var(--muted);flex-basis:100%">Cada autor tem seu próprio cálculo, salvo na subpasta dele. Troque de autor pra calcular o próximo laudo.</span>';
+}
+function motorTrocarAutor(nome){
+  if(nome===motorAutor)return;
+  const fr=document.getElementById('motor-frame');
+  // flush do autosave do autor atual antes de trocar
+  try{if(fr&&fr.contentWindow)fr.contentWindow.postMessage({origem:'fc-pericia',t:'salvar-agora'},location.origin);}catch(e){}
+  setTimeout(()=>{
+    motorAutor=nome;
+    const p=processos.find(x=>x.num===motorNum);
+    document.getElementById('motor-cur-autor').textContent=(p?(p.autor||'(sem autor)'):motorNum)+((nome&&nome!==(p&&p.autor||''))?' — '+nome:'');
+    _motorPintarAutores();
+    if(fr)fr.src=`${MOTOR_URL}?fc=1&proc=${encodeURIComponent(motorNum)}&autor=${encodeURIComponent(nome)}&v=${Date.now()}`;
+  },500);
 }
 function motorSalvarAgora(){
   const fr=document.getElementById('motor-frame');
@@ -1979,6 +2008,14 @@ async function driveSubpastaCalc(procFolderId,criar){
   if(!r.ok)handleApiError(r.status);
   return (await r.json()).id;
 }
+// Pasta de saída do cálculo do autor atual: subpasta por autor dentro de "Calculadora PASEP"
+// quando multi-autor; a própria "Calculadora PASEP" quando autor único (compat).
+async function calcAutorFolder(procFolderId,criar){
+  const calc=await driveSubpastaCalc(procFolderId,criar);
+  if(!calc||!motorAutor)return calc;
+  const p=processos.find(x=>x.num===motorNum);const label=subpastaAutor(p,motorAutor);
+  return criar?await driveAcharOuCriarPasta(label,calc):await driveBuscarSubpasta(label,calc);
+}
 function motorResponder(src,m){try{src.postMessage(Object.assign({origem:'fc-pericia'},m),location.origin);}catch(e){}}
 window.addEventListener('message',async ev=>{
   const d=ev.data;if(ev.origin!==location.origin||!d||d.origem!=='motor-pasep')return;
@@ -1991,16 +2028,21 @@ window.addEventListener('message',async ev=>{
         const cf=await driveBuscarArquivo(MOTOR_CONFIG,DRIVE_ANEXOS_FOLDER_ID);if(cf)config=await driveLerJSON(cf.id);
         if(p){const proc=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
           if(proc){let f=null;const sub=await driveSubpastaCalc(proc,false);
-            if(sub)f=await driveBuscarArquivo(MOTOR_CASO,sub);
-            if(!f)f=await driveBuscarArquivo(MOTOR_CASO,proc); /* compat: casos salvos antes da subpasta */
+            if(motorAutor){ // multi-autor: só o caso da subpasta do autor
+              const af=sub?await driveBuscarSubpasta(subpastaAutor(p,motorAutor),sub):null;
+              if(af)f=await driveBuscarArquivo(MOTOR_CASO,af);
+            }else{
+              if(sub)f=await driveBuscarArquivo(MOTOR_CASO,sub);
+              if(!f)f=await driveBuscarArquivo(MOTOR_CASO,proc); /* compat: casos salvos antes da subpasta */
+            }
             if(f){caso=await driveLerJSON(f.id);quando=f.modifiedTime;}}}
       }
-      motorResponder(ev.source,{t:'carregar',caso,quando,config,proc:p?{num:p.num,autor:p.autor,reu:p.reu,vara:p.vara,resp:p.perito_assistente}:{num:d.num}});
+      motorResponder(ev.source,{t:'carregar',caso,quando,config,proc:p?{num:p.num,autor:p.autor,reu:p.reu,vara:p.vara,resp:p.perito_assistente,autores:autoresDe(p),autorAtual:motorAutor}:{num:d.num}});
     }
     else if(d.t==='salvar'){
       if(!p)throw new Error('processo não encontrado');
       const proc=await driveAcharOuCriarSubpasta(p);
-      const sub=await driveSubpastaCalc(proc,true);
+      const sub=await calcAutorFolder(proc,true);
       await driveGravar(new Blob([JSON.stringify(d.caso)],{type:'application/json'}),MOTOR_CASO,sub);
       motorResponder(ev.source,{t:'salvo',ok:true});
     }
@@ -2008,7 +2050,7 @@ window.addEventListener('message',async ev=>{
       if(!p)throw new Error('processo não encontrado');
       const bin=atob(d.b64),u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
       const proc=await driveAcharOuCriarSubpasta(p);
-      const sub=await driveSubpastaCalc(proc,true);
+      const sub=await calcAutorFolder(proc,true);
       await driveGravar(new Blob([u],{type:d.mime}),String(d.nome).replace(/[\\/]/g,'_'),sub);
       motorResponder(ev.source,{t:'arquivo-salvo',ok:true});
     }
@@ -2076,7 +2118,9 @@ window.addEventListener('message',async ev=>{
       let files=[];
       const proc=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
       if(proc){const dig=await driveBuscarSubpasta(PASEP_SUB.dig,proc);
-        if(dig)files=(await driveListarPasta(dig)).filter(f=>f.mimeType!=='application/vnd.google-apps.folder');}
+        if(dig){let src=dig; // multi-autor: usa a subpasta do autor se existir; senão lista a raiz "03 Digitação"
+          if(motorAutor){const ad=await driveBuscarSubpasta(subpastaAutor(p,motorAutor),dig);if(ad)src=ad;}
+          files=(await driveListarPasta(src)).filter(f=>f.mimeType!=='application/vnd.google-apps.folder');}}
       motorResponder(ev.source,{t:'digitacoes',reqId:d.reqId,ok:true,files:files.map(f=>({id:f.id,name:f.name,modifiedTime:f.modifiedTime,mimeType:f.mimeType}))});
     }
     else if(d.t==='baixar-digitacao'){
