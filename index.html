@@ -1835,9 +1835,27 @@ async function driveBuscarSubpasta(nome,parent){
   if(!r.ok)handleApiError(r.status);
   const d=await r.json();return d.files&&d.files.length?d.files[0].id:null;
 }
+// Acha a pasta do processo no Drive. Tenta pelo nome atual (TRIBUNAL - nº - autor) e,
+// se não achar (ex.: o autor foi editado — litisconsórcio, correção —, mudando o nome),
+// cai pro número do processo, que é único e estável. Evita que a pasta "suma".
+async function drivePastaProcesso(p){
+  if(!p)return null;
+  let id=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+  if(id)return id;
+  const num=String(p.num||'').trim();
+  if(!num)return null;
+  const q=encodeURIComponent(`'${DRIVE_ANEXOS_FOLDER_ID}' in parents and name contains '${num.replace(/'/g,"\\'")}' and mimeType='application/vnd.google-apps.folder' and trashed=false`);
+  const r=await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&supportsAllDrives=true&includeItemsFromAllDrives=true`,{headers:{Authorization:`Bearer ${accessToken}`}});
+  if(!r.ok)handleApiError(r.status);
+  const fs=(await r.json()).files||[];
+  const esc=num.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const re=new RegExp('(?:^|[^0-9])'+esc+'(?:[^0-9]|$)'); // fronteira de dígitos: não confunde nº prefixo de outro
+  const hit=fs.find(f=>re.test(f.name));
+  return hit?hit.id:null;
+}
 async function driveAcharOuCriarSubpasta(p){
   const nome=nomeSubpasta(p);
-  let id=await driveBuscarSubpasta(nome,DRIVE_ANEXOS_FOLDER_ID);
+  let id=await drivePastaProcesso(p);
   if(id)return id;
   const r=await fetch('https://www.googleapis.com/drive/v3/files?fields=id&supportsAllDrives=true',{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({name:nome,mimeType:'application/vnd.google-apps.folder',parents:[DRIVE_ANEXOS_FOLDER_ID]})});
   if(!r.ok)handleApiError(r.status);
@@ -1889,7 +1907,7 @@ async function abrirPastaProcesso(num){
   if(!DRIVE_ANEXOS_FOLDER_ID){toast('Pasta do Drive não configurada.','warn');return;}
   const p=processos.find(x=>x.num===num);if(!p)return;
   try{
-    const id=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+    const id=await drivePastaProcesso(p);
     if(!id){toast('Ainda não há anexos para este processo.','warn');return;}
     window.open(`https://drive.google.com/drive/folders/${id}`,'_blank');
   }catch(e){toast('❌ '+e.message,'error');}
@@ -1910,7 +1928,7 @@ async function abrirModalProtocolo(num){
   document.getElementById('pr-arquivos').innerHTML='Carregando arquivos…';
   abrirModal('modal-protocolo');
   try{
-    const procId=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+    const procId=await drivePastaProcesso(p);
     if(!procId){document.getElementById('pr-arquivos').innerHTML='<div style="color:var(--muted)">A pasta do processo ainda não existe no Drive — anexe o laudo/apêndices primeiro (botão “+ Anexo”).</div>';return;}
     const linhaArq=(f,on)=>`<label style="display:flex;align-items:center;gap:7px;padding:3px 0;cursor:pointer"><input type="checkbox" class="pr-file"${on?' checked':''} data-id="${mlAttr(f.id)}" data-name="${mlAttr(f.name)}" data-link="${mlAttr(f.webViewLink||('https://drive.google.com/file/d/'+f.id+'/view'))}"> <span>📄 ${mlEsc(f.name)}</span></label>`;
     let html='';
@@ -2096,7 +2114,7 @@ window.addEventListener('message',async ev=>{
       let caso=null,quando=null,config=null;
       if(DRIVE_ANEXOS_FOLDER_ID&&accessToken){
         const cf=await driveBuscarArquivo(MOTOR_CONFIG,DRIVE_ANEXOS_FOLDER_ID);if(cf)config=await driveLerJSON(cf.id);
-        if(p){const proc=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+        if(p){const proc=await drivePastaProcesso(p);
           if(proc){let f=null;const sub=await driveSubpastaCalc(proc,false);
             if(motorAutor){ // multi-autor: só o caso da subpasta do autor
               const af=sub?await driveBuscarSubpasta(subpastaAutor(p,motorAutor),sub):null;
@@ -2186,7 +2204,7 @@ window.addEventListener('message',async ev=>{
     else if(d.t==='listar-digitacoes'){
       if(!p)throw new Error('processo não encontrado');
       let files=[];
-      const proc=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+      const proc=await drivePastaProcesso(p);
       if(proc){const dig=await driveBuscarSubpasta(PASEP_SUB.dig,proc);
         if(dig){let src=dig; // multi-autor: usa a subpasta do autor se existir; senão lista a raiz "03 Digitação"
           if(motorAutor){const ad=await driveBuscarSubpasta(subpastaAutor(p,motorAutor),dig);if(ad)src=ad;}
@@ -2391,7 +2409,7 @@ async function esteiraVerificarAutos(btn){
   for(let i=0;i<lista.length;i++){
     const p=lista[i];if(btn)btn.textContent=`⏳ ${i+1}/${lista.length}`;
     try{
-      const procId=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+      const procId=await drivePastaProcesso(p);
       let temAutos=false;
       if(procId){
         const autosId=await driveBuscarSubpasta(PASEP_SUB.autos,procId);
@@ -2500,7 +2518,7 @@ async function pasepCarregarPastas(num,force){
   const p=processos.find(x=>x.num===num);if(!p)throw new Error('processo não encontrado');
   if(pasepCache[num]&&!force)return pasepCache[num];
   const c={proc:null,subs:{},arquivos:{}};
-  c.proc=await driveBuscarSubpasta(nomeSubpasta(p),DRIVE_ANEXOS_FOLDER_ID);
+  c.proc=await drivePastaProcesso(p);
   if(c.proc){
     const itens=await driveListarPasta(c.proc);
     c.arquivos['']=itens.filter(f=>f.mimeType!=='application/vnd.google-apps.folder');
