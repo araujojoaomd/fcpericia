@@ -1389,6 +1389,13 @@ const sheetIdCache={};
 async function getSheetId(nome){if(sheetIdCache[nome])return sheetIdCache[nome];const r=await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${SHEET_ID}?fields=sheets.properties`,{headers:{Authorization:`Bearer ${accessToken}`}});const d=await r.json();d.sheets.forEach(s=>sheetIdCache[s.properties.title]=s.properties.sheetId);return sheetIdCache[nome];}
 async function deletarLinha(aba,rowNum){const sheetId=await getSheetId(aba);const r=await fetch(`${BASE_URL}:batchUpdate`,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({requests:[{deleteDimension:{range:{sheetId,dimension:'ROWS',startIndex:rowNum-1,endIndex:rowNum}}}]})});if(!r.ok)handleApiError(r.status);}
 async function lerAba(aba,hdrs){const rows=await sheetsGet(`${aba}!A2:AZ`);return rows.filter(r=>r.some(c=>c!=='')).map(r=>rowToObj(hdrs,r));}
+// Processos + colunas geridas só pelo app da equipe (fora do HDR_P): dig_autores (lê, nunca grava — o update do painel para em COL_P).
+async function lerProcessos(){
+  const hdr=((await sheetsGet('processos!A1:BZ1'))[0]||[]).map(s=>String(s).trim());
+  const rows=await sheetsGet('processos!A2:BZ');
+  const iDigAut=hdr.indexOf('dig_autores');
+  return rows.filter(r=>r.some(c=>c!=='')).map(r=>{const o=rowToObj(HDR_P,r);if(iDigAut>=0)o.dig_autores=r[iDigAut]||'';return o;});
+}
 async function garantirAbaTarefas(){
   const r=await fetch(`${BASE_URL}?fields=sheets.properties.title`,{headers:{Authorization:`Bearer ${accessToken}`}});
   if(!r.ok)handleApiError(r.status);
@@ -1483,7 +1490,7 @@ async function carregarDados(){
   document.getElementById('btnReload').disabled=true;showSpinner('📋 Lendo processos...');
   try{
     await garantirColunasProcessos();
-    processos=await lerAba('processos',HDR_P);showSpinner('📝 Lendo movimentações...');
+    processos=await lerProcessos();showSpinner('📝 Lendo movimentações...');
     movs=await lerAba('movimentacoes',HDR_M);showSpinner('💰 Lendo honorários...');
     alvaras=await lerAba('alvaras',HDR_A);showSpinner('⚙ Lendo configurações...');
     teses=await lerAba('assuntos_teses',HDR_T);peritos=await lerAba('peritos',HDR_PE);showSpinner('✓ Lendo tarefas...');
@@ -2358,6 +2365,13 @@ function esteiraBadgePre(p){
 }
 function esteiraBadgeDig(p){
   const env=!!String(p.dig_disponibilizado_em||'').trim();
+  // Litisconsórcio: progresso por autor (X/N feitas), lido da coluna dig_autores.
+  if(ehMultiAutor(p)){
+    if(!env)return _pill('Digitação —','#f1f5f9','#94a3b8');
+    const n=autoresDe(p).length,f=digFeitosN(p);
+    if(f>=n)return _pill(`✓ Digitação ${n}/${n} autores`,'#dcfce7','#166534');
+    return _pill(`Digitação ${f}/${n} autores`,'#dbeafe','#1e40af');
+  }
   const dev=!!String(p.dig_devolvido_em||'').trim();
   const pago=!!String(p.dig_pago_em||'').trim();
   const resp=String(p.dig_responsavel||'').trim();
@@ -3951,6 +3965,9 @@ function autoresDe(p){
   return p.autor?[String(p.autor).trim()]:[];
 }
 function ehMultiAutor(p){return autoresDe(p).length>1;}
+// Digitação por autor (coluna dig_autores, gerida pelo app da equipe): quantos autores já estão "feitos".
+function digAutoresDe(p){try{const a=JSON.parse(p.dig_autores||'');return Array.isArray(a)?a:[];}catch(e){return[];}}
+function digFeitosN(p){const a=autoresDe(p);const d=digAutoresDe(p);const byn={};d.forEach(x=>{if(x&&x.nome)byn[x.nome]=x;});return a.filter(n=>byn[n]&&String(byn[n].devolvido_em||'').trim()).length;}
 function tagAutores(p){const n=autoresDe(p).length;return n>1?`<span class="badge badge-purple" title="Litisconsórcio — ${n} autores (laudo por autor)">👥 ${n} autores</span>`:'';}
 function autorResumo(p){const a=autoresDe(p);return a.length>1?`${a[0]} e outros`:(p.autor||'');}
 // Rótulo da subpasta de um autor: "01 - NOME", "02 - NOME"… (ordem da lista).
