@@ -2367,12 +2367,28 @@ function esteiraBadgeDig(p){
   return _pill('Digitação —','#f1f5f9','#94a3b8');
 }
 // Persiste campos parciais de um processo na planilha (preserva os demais) e atualiza o estado em memória
+// Lê a aba 'processos' agora e devolve a linha (número na planilha) e os valores atuais do processo
+async function lerLinhaProcesso(num){
+  const all=await sheetsGet('processos!A1:AZ');
+  for(let i=1;i<all.length;i++)if((all[i][0]||'')===String(num))return{rn:i+1,atual:rowToObj(HDR_P,all[i])};
+  throw new Error('Linha não encontrada na planilha.');
+}
+// Traz para a memória o que está gravado na planilha para um processo (outra pessoa ou automação pode ter alterado)
+async function recarregarProcesso(num){
+  const p=processos.find(x=>x.num===num);if(!p)return null;
+  return Object.assign(p,(await lerLinhaProcesso(num)).atual);
+}
+// Grava SÓ os campos informados. Nunca regrava a linha inteira: a memória do navegador pode estar mais antiga que a planilha.
 async function salvarProcessoCampos(num,campos){
   const p=processos.find(x=>x.num===num);if(!p)throw new Error('Processo não encontrado.');
-  const upd={...p,...campos};
-  const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn<0)throw new Error('Linha não encontrada na planilha.');
-  await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);
-  Object.assign(p,upd);return p;
+  const ks=Object.keys(campos);for(const k of ks)if(!HDR_P.includes(k))throw new Error('Campo desconhecido: '+k);
+  const {rn,atual}=await lerLinhaProcesso(num);
+  if(ks.length){
+    const data=ks.map(k=>({range:`processos!${colLetter(HDR_P.indexOf(k)+1)}${rn}`,values:[objToRow([k],campos)]}));
+    const r=await fetch(`${BASE_URL}/values:batchUpdate`,{method:'POST',headers:{Authorization:`Bearer ${accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({valueInputOption:'USER_ENTERED',data})});
+    if(!r.ok)handleApiError(r.status);
+  }
+  return Object.assign(p,atual,campos);
 }
 // Chamar processo pra esteira (override manual)
 function esteiraAbrirChamar(){const i=document.getElementById('est-q');if(i)i.value='';esteiraRenderCandidatos();abrirModal('modal-esteira');}
@@ -2788,6 +2804,8 @@ async function preMarcarAutos(num,temAutos){
   if(['pronta','concluida','concluída','erro','rodando'].includes(st))return false;
   const novo=temAutos?'pendente':'sem_autos';
   if(st===novo)return false;
+  try{await recarregarProcesso(num);}catch(e){return false;} // confere na planilha antes de mudar: a pré-análise pode ter sido gravada depois do carregamento
+  if(['pronta','concluida','concluída','erro','rodando',novo].includes(_norm(p.preanalise_status)))return true;
   try{await salvarProcessoCampos(num,{preanalise_status:novo});return true;}catch(e){return false;}
 }
 
@@ -2796,6 +2814,7 @@ async function pasepRenderEtapa(force){
   const box=document.getElementById('pasep-etapa');
   const e=PASEP_ETAPAS.find(x=>x.k===pasepEtapa)||PASEP_ETAPAS[0];
   const num=pasepNum,req=++pasepReq;
+  if(force){try{await recarregarProcesso(num);}catch(err){toast('⚠ Não foi possível reler a planilha: '+err.message,'warn');}if(req!==pasepReq)return;pasepRenderSteps();}
   const topo=`<div style="display:flex;align-items:center;gap:10px;margin-bottom:10px"><div style="font-family:'Playfair Display',serif;font-size:17px;font-weight:800;flex:1">${e.n} · ${e.t}</div><button class="act-btn act-gray" onclick="pasepRenderEtapa(true)">🔄 Atualizar</button></div>`+pasepAcoesEtapa(e,num);
   if(!DRIVE_ANEXOS_FOLDER_ID){box.innerHTML=topo+'<div class="ps-vazio">Pasta do Drive não configurada (DRIVE_ANEXOS_FOLDER_ID).</div>';return;}
   box.innerHTML=topo+'<div class="ps-vazio">⏳ Lendo a pasta do processo no Drive…</div>';
@@ -3281,8 +3300,7 @@ async function confirmarCancelarProcesso(){
   try{
     const mov={id:uid(),num_processo:p.num,tipo:'Observação Simples',etapa_nova:'',observacao:'❌ Processo cancelado — '+motivo,data_registro:today(),tem_prazo:'FALSE',data_intimacao:'',prazo_dias:'',data_limite:'',data_inicio_diligencia:'',data_fim_diligencia:'',dias_diligencia:''};
     await sheetsAppend('movimentacoes!A:M',[objToRow(HDR_M,mov)]);movs.push(mov);
-    const upd={...p,etapa_atual:'Cancelado',em_diligencia:'FALSE',data_limite_etapa_atual:'',motivo_cancelamento:motivo};
-    const rn=await encontrarLinha('processos','num',p.num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+    await salvarProcessoCampos(p.num,{etapa_atual:'Cancelado',em_diligencia:'FALSE',data_limite_etapa_atual:'',motivo_cancelamento:motivo});
     fecharModal('modal-cancelar');renderTudo();toast('✅ Processo cancelado.');
   }catch(e){toast('❌ '+e.message,'error');}
   finally{btn.disabled=false;btn.textContent='✕ Cancelar processo';}
@@ -3294,8 +3312,7 @@ function reabrirProcesso(num){
       const movEtapas=movs.filter(m=>m.num_processo===num&&m.tipo==='Mudança de Etapa'&&m.etapa_nova).sort((a,b)=>a.data_registro>b.data_registro?-1:1);
       const novaEtapa=movEtapas.length?movEtapas[0].etapa_nova:'Apresentar Proposta de Honorários';
       const novoPrazo=movEtapas.length?(movEtapas[0].data_limite||''):'';
-      const upd={...p,etapa_atual:novaEtapa,data_limite_etapa_atual:novoPrazo,motivo_cancelamento:''};
-      const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+      await salvarProcessoCampos(num,{etapa_atual:novaEtapa,data_limite_etapa_atual:novoPrazo,motivo_cancelamento:''});
       renderTudo();toast('✅ Processo reaberto!');
     }catch(e){toast('❌ '+e.message,'error');}
   });
@@ -4111,7 +4128,7 @@ async function salvarDiligencia(){
     const obj={id:uid(),num_processo:numProcDil,tipo:'Diligência',etapa_nova:'',observacao:document.getElementById('dil-obs').value,data_registro:today(),tem_prazo:'FALSE',data_intimacao:'',prazo_dias:'',data_limite:'',data_inicio_diligencia:ini,data_fim_diligencia:'',dias_diligencia:''};
     await sheetsAppend('movimentacoes!A:M',[objToRow(HDR_M,obj)]);movs.push(obj);
     const p=processos.find(x=>x.num===numProcDil);
-    if(p){const upd={...p,em_diligencia:'TRUE'};const rn=await encontrarLinha('processos','num',numProcDil,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+    if(p){await salvarProcessoCampos(numProcDil,{em_diligencia:'TRUE'});}
     toast('✅ Diligência iniciada!');fecharModal('modal-dil');renderTudo();
   }catch(e){toast('❌ '+e.message,'error');}
   finally{btn.disabled=false;btn.textContent='💾 Iniciar';}
@@ -4295,7 +4312,7 @@ async function salvarAssunto(){
       // Renomeou? Propaga para as teses e processos que referenciam esse assunto
       if(nomeAntigo&&nomeAntigo!==nome){
         for(const t of teses.filter(x=>x.assunto===nomeAntigo)){const upd={...t,assunto:nome};const r=await encontrarLinha('assuntos_teses','id',t.id,HDR_T);if(r>0)await sheetsUpdate(`assuntos_teses!A${r}:D${r}`,[objToRow(HDR_T,upd)]);Object.assign(t,upd);}
-        for(const p of processos.filter(x=>x.assunto===nomeAntigo)){const upd={...p,assunto:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:${COL_P}${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+        for(const p of processos.filter(x=>x.assunto===nomeAntigo)){await salvarProcessoCampos(p.num,{assunto:nome});}
       }
       toast('✅ Assunto atualizado!');
     }
@@ -4343,7 +4360,7 @@ async function salvarVara(){
       const rn=await encontrarLinha('varas','id',obj.id,HDR_VARAS);if(rn<0)throw new Error('Não encontrado.');
       await sheetsUpdate(`varas!A${rn}:${COL_V}${rn}`,[objToRow(HDR_VARAS,obj)]);listaVaras[editVaraIdx]={...obj};
       if(nomeAntigo&&nomeAntigo!==nome){
-        for(const p of processos.filter(x=>x.vara===nomeAntigo)){const upd={...p,vara:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:${COL_P}${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+        for(const p of processos.filter(x=>x.vara===nomeAntigo)){await salvarProcessoCampos(p.num,{vara:nome});}
         for(const j of listaJuizes.filter(x=>x.vara===nomeAntigo)){const upd={...j,vara:nome};const r=await encontrarLinha('juizes','id',j.id,HDR_JUIZES);if(r>0)await sheetsUpdate(`juizes!A${r}:F${r}`,[objToRow(HDR_JUIZES,upd)]);Object.assign(j,upd);}
       }
       toast('✅ Vara atualizada!');
@@ -4405,7 +4422,7 @@ async function salvarJuiz(){
     else{
       const rn=await encontrarLinha('juizes','id',obj.id,HDR_JUIZES);if(rn<0)throw new Error('Não encontrado.');
       await sheetsUpdate(`juizes!A${rn}:F${rn}`,[objToRow(HDR_JUIZES,obj)]);listaJuizes[editJuizIdx]={...obj};
-      if(nomeAntigo&&nomeAntigo!==nome){for(const p of processos.filter(x=>x.juiz===nomeAntigo)){const upd={...p,juiz:nome};const r=await encontrarLinha('processos','num',p.num,HDR_P);if(r>0)await sheetsUpdate(`processos!A${r}:${COL_P}${r}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
+      if(nomeAntigo&&nomeAntigo!==nome){for(const p of processos.filter(x=>x.juiz===nomeAntigo)){await salvarProcessoCampos(p.num,{juiz:nome});}}
       toast('✅ Juiz atualizado!');
     }
     fecharModal('modal-juiz');renderTudo();
@@ -4544,7 +4561,7 @@ async function salvarProcesso(){
   const btn=document.getElementById('btn-salvar-proc');btn.disabled=true;btn.textContent='⏳ Salvando...';
   try{
     if(modoProc==='novo'){await sheetsAppend(`processos!A:${COL_P}`,[objToRow(HDR_P,obj)]);processos.push(obj);toast('✅ Processo cadastrado!');}
-    else{const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn<0)throw new Error('Não encontrado.');await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,obj)]);const idx=processos.findIndex(p=>p.num===num);if(idx>=0)processos[idx]={...obj};toast('✅ Processo atualizado!');}
+    else{const mud={};for(const k in core)if(String(core[k]??'')!==String(existente?.[k]??''))mud[k]=core[k];await salvarProcessoCampos(num,mud);toast('✅ Processo atualizado!');}
     fecharModal('modal-processo');renderTudo();
   }catch(e){toast('❌ '+e.message,'error');}
   finally{btn.disabled=false;btn.textContent='💾 Salvar';}
@@ -4564,7 +4581,7 @@ async function salvarMov(){
       const rn=await encontrarLinha('movimentacoes','id',movDil.id,HDR_M);if(rn<0)throw new Error('Movimentação não encontrada.');
       await sheetsUpdate(`movimentacoes!A${rn}:M${rn}`,[objToRow(HDR_M,upd)]);movs[editMovIdx]={...upd};
       const p=processos.find(x=>x.num===num);
-      if(p){let novaDataLim=p.data_limite_etapa_atual;if(p.data_limite_etapa_atual&&dias>0)novaDataLim=addDiasUteis(p.data_limite_etapa_atual,dias)||p.data_limite_etapa_atual;const updP={...p,em_diligencia:'FALSE',data_limite_etapa_atual:novaDataLim};const rnP=await encontrarLinha('processos','num',num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,updP)]);Object.assign(p,updP);}
+      if(p){let novaDataLim=p.data_limite_etapa_atual;if(p.data_limite_etapa_atual&&dias>0)novaDataLim=addDiasUteis(p.data_limite_etapa_atual,dias)||p.data_limite_etapa_atual;await salvarProcessoCampos(num,{em_diligencia:'FALSE',data_limite_etapa_atual:novaDataLim});}
       toast('✅ Diligência encerrada!');fecharModal('modal-mov');renderTudo();return;
     }
     // MOVIMENTAÇÃO NORMAL
@@ -4579,25 +4596,24 @@ async function salvarMov(){
     if(tipo==='Mudança de Etapa'&&etapaNova&&modoMov==='novo'){
       const p=processos.find(x=>x.num===num);
       if(p){
-        let novasTeses=p.teses||'';if(etapaNova==='Laudo Pericial Apresentado'){const t=getTesesSelecionadas();if(t.length)novasTeses=t.join(', ');}
+        const camposTeses={};if(etapaNova==='Laudo Pericial Apresentado'){const t=getTesesSelecionadas();if(t.length)camposTeses.teses=t.join(', ');}
         const novaDataLim=temPrazo?obj.data_limite:'';
-        const upd={...p,etapa_atual:etapaNova,data_limite_etapa_atual:novaDataLim,teses:novasTeses};
-        const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+        await salvarProcessoCampos(num,{etapa_atual:etapaNova,data_limite_etapa_atual:novaDataLim,...camposTeses});
       }
     }
     // Atualiza teses na edição de laudo
     if(modoMov==='editar'&&etapaNova==='Laudo Pericial Apresentado'){
-      const p=processos.find(x=>x.num===num);if(p){const t=getTesesSelecionadas();const upd={...p,teses:t.join(', ')};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+      const p=processos.find(x=>x.num===num);if(p){const t=getTesesSelecionadas();await salvarProcessoCampos(num,{teses:t.join(', ')});}
     }
     // Valor proposta
     if(etapaNova==='Proposta de Honorários Apresentada'){
       const vlrProposta=document.getElementById('m-vlr-proposta').value;
-      if(vlrProposta){const p=processos.find(x=>x.num===num);if(p){const upd={...p,vlr_proposta:vlrProposta};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
+      if(vlrProposta){const p=processos.find(x=>x.num===num);if(p){await salvarProcessoCampos(num,{vlr_proposta:vlrProposta});}}
     }
     // Teor da sentença
     if(etapaNova==='Sentença Proferida'){
       const teor=document.getElementById('m-teor').value;
-      const p=processos.find(x=>x.num===num);if(p){const upd={...p,teor_sentenca:teor};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+      const p=processos.find(x=>x.num===num);if(p){await salvarProcessoCampos(num,{teor_sentenca:teor});}
     }
     await verificarEncerramento(num);
     toast(modoMov==='novo'?'✅ Movimentação registrada!':'✅ Movimentação atualizada!');
@@ -4609,7 +4625,7 @@ async function salvarMov(){
 async function verificarEncerramento(num){
   const p=processos.find(x=>x.num===num);if(!p)return;if(p.etapa_atual!=='Sentença Proferida')return;
   const rec=alvaras.filter(a=>a.num_processo===num).reduce((s,a)=>s+nv(a.vlr_recebido),0);const hon=nv(p.vlr_honorario);
-  if(rec>=hon){const upd={...p,etapa_atual:'Encerrado'};const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);toast('🎉 Processo encerrado!');}
+  if(rec>=hon){await salvarProcessoCampos(num,{etapa_atual:'Encerrado'});toast('🎉 Processo encerrado!');}
 }
 
 async function reverterParaEtapaAnterior(num){
@@ -4617,8 +4633,7 @@ async function reverterParaEtapaAnterior(num){
   const movEtapas=movs.filter(m=>m.num_processo===num&&m.tipo==='Mudança de Etapa'&&m.etapa_nova).sort((a,b)=>a.data_registro>b.data_registro?-1:1);
   const novaEtapa=movEtapas.length>0?movEtapas[0].etapa_nova:'Apresentar Proposta de Honorários';
   const novoPrazo=movEtapas.length>0?movEtapas[0].data_limite||'':'';
-  const upd={...p,etapa_atual:novaEtapa,data_limite_etapa_atual:novoPrazo};
-  const rn=await encontrarLinha('processos','num',num,HDR_P);if(rn>0)await sheetsUpdate(`processos!A${rn}:${COL_P}${rn}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);
+  await salvarProcessoCampos(num,{etapa_atual:novaEtapa,data_limite_etapa_atual:novoPrazo});
 }
 
 // ─── SALVAR ALVARÁ ────────────────────────────────────────────────────────────
@@ -4669,10 +4684,10 @@ function confirmarExcluirMov(idx){
       if(m.tipo==='Mudança de Etapa')await reverterParaEtapaAnterior(m.num_processo);
       if(m.tipo==='Diligência'){
         const p=processos.find(x=>x.num===m.num_processo);
-        if(p){const upd={...p,em_diligencia:'FALSE'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}
+        if(p){await salvarProcessoCampos(p.num,{em_diligencia:'FALSE'});}
       }
       const p=processos.find(x=>x.num===m.num_processo);
-      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(a=>a.num_processo===p.num).reduce((s,a)=>s+nv(a.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){const upd={...p,etapa_atual:'Sentença Proferida'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);}}
+      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(a=>a.num_processo===p.num).reduce((s,a)=>s+nv(a.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){await salvarProcessoCampos(p.num,{etapa_atual:'Sentença Proferida'});}}
       renderTudo();toast('✅ Movimentação excluída!');
     }catch(e){toast('❌ '+e.message,'error');}
   });
@@ -4685,7 +4700,7 @@ function confirmarExcluirAlvara(idx){
       const rn=await encontrarLinha('alvaras','id',a.id,HDR_A);if(rn<0)throw new Error('Não encontrado.');
       await deletarLinha('alvaras',rn);alvaras.splice(idx,1);
       const p=processos.find(x=>x.num===a.num_processo);
-      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(x=>x.num_processo===p.num).reduce((s,x)=>s+nv(x.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){const upd={...p,etapa_atual:'Sentença Proferida'};const rnP=await encontrarLinha('processos','num',p.num,HDR_P);if(rnP>0)await sheetsUpdate(`processos!A${rnP}:${COL_P}${rnP}`,[objToRow(HDR_P,upd)]);Object.assign(p,upd);toast('⚠ Processo reaberto: saldo pendente.');}}
+      if(p&&p.etapa_atual==='Encerrado'){const rec=alvaras.filter(x=>x.num_processo===p.num).reduce((s,x)=>s+nv(x.vlr_recebido),0);if(rec<nv(p.vlr_honorario)){await salvarProcessoCampos(p.num,{etapa_atual:'Sentença Proferida'});toast('⚠ Processo reaberto: saldo pendente.');}}
       renderTudo();toast('✅ Alvará excluído!');
     }catch(e){toast('❌ '+e.message,'error');}
   });
