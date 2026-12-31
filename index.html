@@ -1929,25 +1929,39 @@ async function abrirModalProtocolo(num){
   if(!DRIVE_ANEXOS_FOLDER_ID||!accessToken){toast('Faça login com o Google primeiro.','warn');return;}
   const p=processos.find(x=>x.num===num);if(!p)return;
   protocoloNum=num;
-  document.getElementById('pr-processo-display').textContent=`${num} — ${p.autor||''}`;
-  document.getElementById('pr-assunto').value=`Processo nº ${num} — ${p.autor||''} · Laudo para protocolo`;
-  document.getElementById('pr-corpo').value=`Fred, segue o laudo pericial e os documentos do processo nº ${num} (${p.autor||''}) para protocolo nos autos.\n\nPor favor, protocolar e me confirmar. Qualquer dúvida, à disposição.\nAtt., João Marcelo`;
+  const multi=ehMultiAutor(p);const autores=autoresDe(p);const quem=autoresLista(p);
+  document.getElementById('pr-processo-display').textContent=`${num} — ${quem}`;
+  document.getElementById('pr-assunto').value=`Processo nº ${num} — ${quem} · ${multi?'Laudos':'Laudo'} para protocolo`;
+  document.getElementById('pr-corpo').value=multi
+    ?`Fred, segue o material do processo nº ${num}, em litisconsórcio com ${autores.length} autores (${quem}), para protocolo nos autos — um laudo por autor.\n\nPor favor, protocolar e me confirmar. Qualquer dúvida, à disposição.\nAtt., João Marcelo`
+    :`Fred, segue o laudo pericial e os documentos do processo nº ${num} (${p.autor||''}) para protocolo nos autos.\n\nPor favor, protocolar e me confirmar. Qualquer dúvida, à disposição.\nAtt., João Marcelo`;
   document.getElementById('pr-arquivos').innerHTML='Carregando arquivos…';
   abrirModal('modal-protocolo');
   try{
     const procId=await drivePastaProcesso(p);
     if(!procId){document.getElementById('pr-arquivos').innerHTML='<div style="color:var(--muted)">A pasta do processo ainda não existe no Drive — anexe o laudo/apêndices primeiro (botão “+ Anexo”).</div>';return;}
     const linhaArq=(f,on)=>`<label style="display:flex;align-items:center;gap:7px;padding:3px 0;cursor:pointer"><input type="checkbox" class="pr-file"${on?' checked':''} data-id="${mlAttr(f.id)}" data-name="${mlAttr(f.name)}" data-link="${mlAttr(f.webViewLink||('https://drive.google.com/file/d/'+f.id+'/view'))}"> <span>📄 ${mlEsc(f.name)}</span></label>`;
-    let html='';
+    const grupoHead=t=>`<div style="font-size:10.5px;font-weight:700;color:var(--faint);margin:7px 0 2px;text-transform:uppercase;letter-spacing:.04em">${mlEsc(t)}</div>`;
+    // Coleta todas as peças (subpastas por tipo marcadas; raiz desmarcada por padrão).
+    const coletados=[];
     for(const sub of PROTOCOLO_SUBS){
       const subId=await driveBuscarSubpasta(sub,procId);if(!subId)continue;
       const files=(await driveListarPasta(subId)).filter(f=>f.mimeType!=='application/vnd.google-apps.folder');
-      if(!files.length)continue;
-      html+=`<div style="font-size:10.5px;font-weight:700;color:var(--faint);margin:7px 0 2px;text-transform:uppercase;letter-spacing:.04em">${mlEsc(sub)}</div>`+files.map(f=>linhaArq(f,true)).join('');
+      for(const f of files)coletados.push({f,sub,on:true});
     }
-    // Raiz: peças antigas que ficaram soltas (desmarcadas por padrão)
     const raiz=(await driveListarPasta(procId)).filter(f=>f.mimeType!=='application/vnd.google-apps.folder'&&!/\.json$/i.test(f.name));
-    if(raiz.length)html+=`<div style="font-size:10.5px;font-weight:700;color:var(--faint);margin:7px 0 2px;text-transform:uppercase;letter-spacing:.04em">Raiz da pasta</div>`+raiz.map(f=>linhaArq(f,false)).join('');
+    for(const f of raiz)coletados.push({f,sub:'Raiz da pasta',on:false});
+    let html='';
+    if(multi){
+      html+=`<div style="font-size:11px;color:var(--muted);margin-bottom:6px">Litisconsórcio — as peças são agrupadas por autor pelo <b>nome do arquivo</b>. Pra agrupar certo, inclua o nome do autor no nome do arquivo ao anexar.</div>`;
+      const porAutor={};autores.forEach(a=>porAutor[a]=[]);const demais=[];
+      for(const c of coletados){const a=autorDoArquivo(c.f.name,autores);(a?porAutor[a]:demais).push(c);}
+      for(const a of autores){if(!porAutor[a].length)continue;html+=grupoHead('👤 '+a)+porAutor[a].map(c=>linhaArq(c.f,c.on)).join('');}
+      if(demais.length)html+=grupoHead('Demais peças (sem autor identificado)')+demais.map(c=>linhaArq(c.f,c.on)).join('');
+    }else{
+      let cur='';
+      for(const c of coletados){if(c.sub!==cur){html+=grupoHead(c.sub);cur=c.sub;}html+=linhaArq(c.f,c.on);}
+    }
     document.getElementById('pr-arquivos').innerHTML=html||'<div style="color:var(--muted)">Nenhuma peça final encontrada. Anexe o laudo/apêndices primeiro (botão “+ Anexo”).</div>';
   }catch(e){document.getElementById('pr-arquivos').innerHTML='<div style="color:#b91c1c">Erro ao listar: '+mlEsc(e.message)+'</div>';}
 }
@@ -1980,7 +1994,18 @@ async function enviarProtocolo(){
   const btn=document.getElementById('btn-enviar-protocolo');btn.disabled=true;btn.textContent='⏳ Enviando…';
   try{
     for(const c of checks)await driveCompartilharLeitura(c.dataset.id,PROTOCOLO_DEST);
-    const lista=checks.map(c=>`• ${c.dataset.name}\n  ${c.dataset.link}`).join('\n');
+    const linha=c=>`• ${c.dataset.name}\n  ${c.dataset.link}`;
+    let lista;
+    if(ehMultiAutor(p)){
+      const autores=autoresDe(p);const porAutor={};autores.forEach(a=>porAutor[a]=[]);const demais=[];
+      for(const c of checks){const a=autorDoArquivo(c.dataset.name,autores);(a?porAutor[a]:demais).push(c);}
+      const blocos=[];
+      for(const a of autores){if(!porAutor[a].length)continue;blocos.push(`${a}:\n`+porAutor[a].map(linha).join('\n'));}
+      if(demais.length)blocos.push('Demais peças:\n'+demais.map(linha).join('\n'));
+      lista=blocos.join('\n\n');
+    }else{
+      lista=checks.map(linha).join('\n');
+    }
     const corpoFinal=corpo.replace(/\s+$/,'')+'\n\nArquivos:\n'+lista;
     await gmailEnviar(PROTOCOLO_DEST,assunto,corpoFinal);
     await salvarProcessoCampos(protocoloNum,{protocolo_enviado_em:_hojeISO()});
@@ -2176,7 +2201,7 @@ window.addEventListener('message',async ev=>{
       const dext=dataPorExtenso();
       const campos={
         ENDERECAMENTO:montarEnderecamentoDilig(p),               // 1ª frase completa, em MAIÚSCULAS, com ponto
-        PROCESSO:p.num, AUTORA:(p.autor||'').toUpperCase(),
+        PROCESSO:p.num, AUTORA:((motorAutor||p.autor)||'').toUpperCase(),   // multi-autor: autor selecionado no cálculo
         VALOR_CEN1:(d.cen1!=null?'R$ '+valorBRExt(d.cen1):''),
         VALOR_CEN2:(d.cen2!=null?'R$ '+valorBRExt(d.cen2):''),
         DATA_REF:d.dataRef?brDataISO(d.dataRef):'',
@@ -3970,6 +3995,22 @@ function digAutoresDe(p){try{const a=JSON.parse(p.dig_autores||'');return Array.
 function digFeitosN(p){const a=autoresDe(p);const d=digAutoresDe(p);const byn={};d.forEach(x=>{if(x&&x.nome)byn[x.nome]=x;});return a.filter(n=>byn[n]&&String(byn[n].devolvido_em||'').trim()).length;}
 function tagAutores(p){const n=autoresDe(p).length;return n>1?`<span class="badge badge-purple" title="Litisconsórcio — ${n} autores (laudo por autor)">👥 ${n} autores</span>`:'';}
 function autorResumo(p){const a=autoresDe(p);return a.length>1?`${a[0]} e outros`:(p.autor||'');}
+// Todos os autores por extenso: "FULANO, BELTRANO e CICRANO" (1 autor → o próprio nome).
+function autoresLista(p){const a=autoresDe(p);if(a.length<=1)return a[0]||(p.autor||'');return a.slice(0,-1).join(', ')+' e '+a[a.length-1];}
+// Normaliza p/ casar nome de autor dentro de nome de arquivo (sem acento, minúsculo, com espaços nas bordas).
+function _normNome(s){return ' '+String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' ';}
+const _STOP_NOME=new Set(['de','da','do','das','dos','e','dr','dra']);
+// Qual autor o nome do arquivo indica (melhor pontuação por tokens do nome; exige o 1º nome presente). null se nenhum.
+function autorDoArquivo(fileName,autores){
+  const fn=_normNome(fileName);let best=null,bestScore=0;
+  for(const a of autores){
+    const toks=_normNome(a).trim().split(/\s+/).filter(t=>t.length>=3&&!_STOP_NOME.has(t));
+    if(!toks.length||!fn.includes(' '+toks[0]+' '))continue;
+    let score=0;for(const t of toks)if(fn.includes(' '+t+' '))score++;
+    if(score>bestScore){bestScore=score;best=a;}
+  }
+  return bestScore>0?best:null;
+}
 // Rótulo da subpasta de um autor: "01 - NOME", "02 - NOME"… (ordem da lista).
 function subpastaAutor(p,nome){const a=autoresDe(p);const i=a.indexOf(nome);const n=(i>=0?i:0)+1;return String(n).padStart(2,'0')+' - '+_sane(String(nome||''));}
 function addAutorRow(nome){
