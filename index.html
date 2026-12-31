@@ -1046,6 +1046,10 @@ tbody tr:nth-child(even){background:#fafafa}
           <option value="Outros">Outros</option>
         </select>
       </div>
+      <div class="form-field" id="an-autor-wrap" style="display:none"><label class="field-label">Autor (litisconsórcio) *</label>
+        <select class="field-select" id="an-autor" onchange="atualizarPreviewAnexo()"></select>
+        <div style="font-size:10px;color:var(--muted);margin-top:3px">As iniciais do autor vão no nome do arquivo, pra distinguir as peças de cada um.</div>
+      </div>
       <div class="form-field"><label class="field-label">Arquivo *</label><input class="field-input" id="an-file" type="file" onchange="atualizarPreviewAnexo()"></div>
       <div class="form-field"><div style="font-size:10px;color:var(--muted);line-height:1.6">📁 Pasta: <b id="an-pasta-preview">—</b><br>📄 Nome: <b id="an-nome-preview">—</b></div></div>
     </div>
@@ -1822,7 +1826,9 @@ function iniciaisAutor(nome){
   return (nome||'').trim().split(/\s+/).filter(w=>w&&!skip.has(w.toLowerCase())).map(w=>w[0].toUpperCase()).join('');
 }
 function nomeSubpasta(p){return _sane(`${p.tribunal||'Sem tribunal'} - ${p.num} - ${p.autor||''}`);}
-function nomeArquivoAnexo(p,tipo,ext){return _sane(`${tipo} - ${p.num} - ${iniciaisAutor(p.autor)}`)+ext;}
+function nomeArquivoAnexo(p,tipo,ext,autor){return _sane(`${tipo} - ${p.num} - ${iniciaisAutor(autor||p.autor)}`)+ext;}
+// Autor escolhido no modal de anexo (litisconsórcio); autor único → o principal.
+function anexoAutorSel(p){const a=autoresDe(p);if(a.length<2)return p.autor;const s=document.getElementById('an-autor');return (s&&s.value)||a[0];}
 // Cada tipo de anexo vai pra uma subpasta própria dentro da pasta do processo.
 // Continua a numeração da esteira (00 Autos · 01 Pré-análise · 02 Diligência · 03 Digitação).
 const ANEXO_SUB={
@@ -1879,9 +1885,13 @@ async function driveUpload(file,nome,parentId){
 function abrirModalAnexo(num){
   if(!DRIVE_ANEXOS_FOLDER_ID){toast('Pasta do Drive não configurada (DRIVE_ANEXOS_FOLDER_ID).','warn');return;}
   anexoProcNum=num;const p=processos.find(x=>x.num===num);if(!p)return;
-  document.getElementById('an-processo-display').textContent=`${num} — ${p.autor||''}`;
+  document.getElementById('an-processo-display').textContent=`${num} — ${ehMultiAutor(p)?autorResumo(p):(p.autor||'')}`;
   document.getElementById('an-tipo').value='Laudo Pericial';
   document.getElementById('an-file').value='';
+  // Seletor de autor só em litisconsórcio.
+  const auts=autoresDe(p),selA=document.getElementById('an-autor'),wrapA=document.getElementById('an-autor-wrap');
+  if(auts.length>1){selA.innerHTML=auts.map(n=>`<option value="${n.replace(/"/g,'&quot;')}">${mlEsc(n)} (${iniciaisAutor(n)})</option>`).join('');selA.value=auts[0];wrapA.style.display='';}
+  else{wrapA.style.display='none';selA.innerHTML='';}
   document.getElementById('an-pasta-preview').textContent=nomeSubpasta(p);
   atualizarPreviewAnexo();
   abrirModal('modal-anexo');
@@ -1891,14 +1901,14 @@ function atualizarPreviewAnexo(){
   const tipo=document.getElementById('an-tipo').value;
   const f=document.getElementById('an-file').files[0];
   document.getElementById('an-pasta-preview').textContent=nomeSubpasta(p)+' › '+subpastaAnexo(tipo);
-  document.getElementById('an-nome-preview').textContent=nomeArquivoAnexo(p,tipo,f?_ext(f.name):'');
+  document.getElementById('an-nome-preview').textContent=nomeArquivoAnexo(p,tipo,f?_ext(f.name):'',anexoAutorSel(p));
 }
 async function salvarAnexo(){
   if(!DRIVE_ANEXOS_FOLDER_ID){toast('Pasta do Drive não configurada.','warn');return;}
   const p=processos.find(x=>x.num===anexoProcNum);if(!p)return;
   const f=document.getElementById('an-file').files[0];if(!f){toast('Escolha um arquivo.','warn');return;}
   const tipo=document.getElementById('an-tipo').value;
-  const nomeArq=nomeArquivoAnexo(p,tipo,_ext(f.name));
+  const nomeArq=nomeArquivoAnexo(p,tipo,_ext(f.name),anexoAutorSel(p));
   const btn=document.getElementById('btn-salvar-anexo');btn.disabled=true;btn.textContent='⏳ Enviando...';
   try{
     const procId=await driveAcharOuCriarSubpasta(p);          // pasta raiz do processo
@@ -4002,13 +4012,17 @@ function autoresLista(p){const a=autoresDe(p);if(a.length<=1)return a[0]||(p.aut
 // Normaliza p/ casar nome de autor dentro de nome de arquivo (sem acento, minúsculo, com espaços nas bordas).
 function _normNome(s){return ' '+String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim()+' ';}
 const _STOP_NOME=new Set(['de','da','do','das','dos','e','dr','dra']);
-// Qual autor o nome do arquivo indica (melhor pontuação por tokens do nome; exige o 1º nome presente). null se nenhum.
+// Qual autor o nome do arquivo indica. Casa (a) tokens do nome (exige o 1º nome presente) e
+// (b) as INICIAIS em maiúsculas como token isolado (ex.: "... - ANO.docx" → AGILDON NASCIMENTO DE OLIVEIRA).
+// Maior pontuação vence; null se nenhum.
 function autorDoArquivo(fileName,autores){
   const fn=_normNome(fileName);let best=null,bestScore=0;
   for(const a of autores){
+    let score=0;
     const toks=_normNome(a).trim().split(/\s+/).filter(t=>t.length>=3&&!_STOP_NOME.has(t));
-    if(!toks.length||!fn.includes(' '+toks[0]+' '))continue;
-    let score=0;for(const t of toks)if(fn.includes(' '+t+' '))score++;
+    if(toks.length&&fn.includes(' '+toks[0]+' ')){for(const t of toks)if(fn.includes(' '+t+' '))score+=2;}
+    const ini=iniciaisAutor(a); // maiúsculas; casado contra o nome cru p/ não confundir com palavras ("ano", "ama")
+    if(ini.length>=2&&new RegExp('(?:^|[^A-Za-z])'+ini+'(?:[^A-Za-z]|$)').test(fileName))score+=3;
     if(score>bestScore){bestScore=score;best=a;}
   }
   return bestScore>0?best:null;

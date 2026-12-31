@@ -1109,7 +1109,7 @@ window.addEventListener("message",function(ev){
     if(d.config&&d.config.regras){try{localStorage.setItem("motor-pasep-config",JSON.stringify(d.config));}catch(e){}}
     var c=d.caso&&d.caso.rows?d.caso:(function(){var l=lerLocal();return l&&l.rows&&l.rows.length?l:null;})();
     if(!c){c=casoVazio();ESTADO.tab="imp";}
-    var p=d.proc||{};var _aut=(p.autorAtual&&String(p.autorAtual).trim())?p.autorAtual:"";c.meta.proc=c.meta.proc||p.num||EMB_PROC;c.meta.autor=_aut||c.meta.autor||p.autor||"";c.meta.resp=c.meta.resp||p.resp||"";c.meta.exemplo=false;
+    var p=d.proc||{};var _aut=(p.autorAtual&&String(p.autorAtual).trim())?p.autorAtual:"";c.meta.proc=c.meta.proc||p.num||EMB_PROC;c.meta.autor=_aut||c.meta.autor||p.autor||"";c.meta.resp=c.meta.resp||p.resp||"";c.meta.multi=!!(p.autores&&p.autores.length>1);c.meta.exemplo=false;
     caso=c;CFG();NUVEM.carregado=true;NUVEM.ultimo=d.caso&&d.caso.rows?JSON.stringify(caso):null;
     document.getElementById("embProc").textContent=(p.num||EMB_PROC)+((_aut||p.autor)?" — "+(_aut||p.autor):"");
     render();statusNuvem(d.caso&&d.caso.rows?"Caso carregado da pasta do processo"+(d.quando?" (salvo em "+new Date(d.quando).toLocaleString("pt-BR")+")":""):"Caso novo para este processo","ok");
@@ -1676,7 +1676,14 @@ function relatorio(lista){
 }
 function baixar(blob,nome){var a=el("a",{href:URL.createObjectURL(blob),download:nome});document.body.append(a);a.click();a.remove();if(EMB&&!/^Caso_|Configuracao_/.test(nome))blobB64(blob,function(b){fcPost({t:"arquivo",num:EMB_PROC,autor:EMB_AUTOR,nome:nome,mime:blob.type||"application/octet-stream",b64:b});});}
 function sufixoApend(){var t=(caso.analise&&caso.analise.tese)||"OFICIAL",map={"OFICIAL":"OF","TJLP":"TJLP","EXP":"EXP","TJLP+EXP":"TJLP-EXP"},nSaq=caso.rows.filter(function(r){return r.saqueDesc;}).length,saq=(caso.saquesResp==="sim"&&nSaq>0)?"cSaque":"sSaque";return "_"+(map[t]||"OF")+"_"+saq;}
-function nomeArq(lista,ext){return "Apendices_"+(caso.meta.proc||"caso").replace(/[^\w.-]+/g,"_")+sufixoApend()+(lista.length===1?"_"+lista[0].num:"")+"."+ext;}
+/* Iniciais do autor (ex.: AMA, ANO, GLTN) no nome do arquivo — só em litisconsórcio, pra distinguir os apêndices de cada autor. */
+function inicAutor(){
+  if(!caso.meta||!caso.meta.multi)return "";
+  var n=String(caso.meta.autor||"").normalize("NFD").replace(/[\u0300-\u036f]/g,"");
+  var ini=n.split(/\s+/).filter(function(t){return t&&!/^(de|da|do|das|dos|e)$/i.test(t);}).map(function(t){return t.charAt(0).toUpperCase();}).join("");
+  return ini?("_"+ini):"";
+}
+function nomeArq(lista,ext){return "Apendices_"+(caso.meta.proc||"caso").replace(/[^\w.-]+/g,"_")+inicAutor()+sufixoApend()+(lista.length===1?"_"+lista[0].num:"")+"."+ext;}
 function concluido(tipo,lista){caso.exportado=new Date().toISOString();render();
   dialogo(tipo+" gerado",relatorio(lista),[],"Fechar",function(){});}
 
@@ -1804,7 +1811,7 @@ function exportar(){
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(aj),"Digitação ajustada");
   var lg=[["QUANDO","TIPO","DATA","CÓDIGO","DESCRIÇÃO","JUSTIFICATIVA","RESPONSÁVEL"]].concat(caso.log.map(function(l){return [new Date(l.quando).toLocaleString("pt-BR"),l.tipo,l.data?M.br(l.data):"",l.cod,l.desc,l.just,l.resp];}));
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(lg),"Registro de ajustes");
-  var nome="Apendices_"+(caso.meta.proc||"caso").replace(/[^\w.-]+/g,"_")+sufixoApend()+".xlsx";
+  var nome="Apendices_"+(caso.meta.proc||"caso").replace(/[^\w.-]+/g,"_")+inicAutor()+sufixoApend()+".xlsx";
   try{XLSX.writeFile(wb,nome);caso.exportado=new Date().toISOString();render();toast("Arquivo "+nome+" gerado.");}catch(e){toast("O download foi bloqueado neste ambiente. Use a versão em arquivo.");}
 }
 
@@ -2107,7 +2114,7 @@ init();
       (await out.copyPages(apDoc,apDoc.getPageIndices())).forEach(function(p){out.addPage(p);});
       (await out.copyPages(anDoc,anDoc.getPageIndices())).forEach(function(p){out.addPage(p);});
       var merged=await out.save();
-      baixar(new Blob([merged],{type:"application/pdf"}),"Apendices_e_Anexos_"+((caso.meta&&caso.meta.proc)||"caso").replace(/[^\w.-]+/g,"_")+sufixoApend()+".pdf");
+      baixar(new Blob([merged],{type:"application/pdf"}),"Apendices_e_Anexos_"+((caso.meta&&caso.meta.proc)||"caso").replace(/[^\w.-]+/g,"_")+inicAutor()+sufixoApend()+".pdf");
       concluido("PDF final (apêndices + anexo)",lista); stn("");
     }catch(e){ stn(""); toast("Não foi possível gerar o PDF final: "+e.message); }
   };
