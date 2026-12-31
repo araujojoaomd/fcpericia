@@ -1101,7 +1101,7 @@ var NUVEM={ultimo:null,timer:null,pend:false,carregado:false};var diligPend=null
 function fcPost(m){try{window.parent.postMessage(Object.assign({origem:"motor-pasep"},m),location.origin);}catch(e){}}
 function statusNuvem(t,cls){var e=document.getElementById("stNuvem");if(e){e.textContent=t;e.className="legend nuvem "+(cls||"");}}
 function agendarNuvem(){if(!NUVEM.carregado)return;var j=JSON.stringify(caso);if(j===NUVEM.ultimo)return;NUVEM.pend=true;statusNuvem("Alterações ainda não salvas no processo","warn");clearTimeout(NUVEM.timer);NUVEM.timer=setTimeout(salvarNuvem,4000);}
-function salvarNuvem(){clearTimeout(NUVEM.timer);var j=JSON.stringify(caso);NUVEM.envio=j;statusNuvem("Salvando no processo…");fcPost({t:"salvar",num:EMB_PROC,caso:JSON.parse(j)});}
+function salvarNuvem(){clearTimeout(NUVEM.timer);var j=JSON.stringify(caso);NUVEM.envio=j;statusNuvem("Salvando no processo…");fcPost({t:"salvar",num:EMB_PROC,autor:EMB_AUTOR,caso:JSON.parse(j)});}
 function blobB64(b,cb){var fr=new FileReader();fr.onload=function(){cb(String(fr.result).split(",")[1]);};fr.readAsDataURL(b);}
 window.addEventListener("message",function(ev){
   if(!EMB||ev.origin!==location.origin||!ev.data||ev.data.origem!=="fc-pericia")return;var d=ev.data;
@@ -1109,9 +1109,9 @@ window.addEventListener("message",function(ev){
     if(d.config&&d.config.regras){try{localStorage.setItem("motor-pasep-config",JSON.stringify(d.config));}catch(e){}}
     var c=d.caso&&d.caso.rows?d.caso:(function(){var l=lerLocal();return l&&l.rows&&l.rows.length?l:null;})();
     if(!c){c=casoVazio();ESTADO.tab="imp";}
-    var p=d.proc||{};c.meta.proc=c.meta.proc||p.num||EMB_PROC;c.meta.autor=c.meta.autor||p.autor||"";c.meta.resp=c.meta.resp||p.resp||"";c.meta.exemplo=false;
+    var p=d.proc||{};var _aut=(p.autorAtual&&String(p.autorAtual).trim())?p.autorAtual:"";c.meta.proc=c.meta.proc||p.num||EMB_PROC;c.meta.autor=_aut||c.meta.autor||p.autor||"";c.meta.resp=c.meta.resp||p.resp||"";c.meta.exemplo=false;
     caso=c;CFG();NUVEM.carregado=true;NUVEM.ultimo=d.caso&&d.caso.rows?JSON.stringify(caso):null;
-    document.getElementById("embProc").textContent=(p.num||EMB_PROC)+(p.autor?" — "+p.autor:"");
+    document.getElementById("embProc").textContent=(p.num||EMB_PROC)+((_aut||p.autor)?" — "+(_aut||p.autor):"");
     render();statusNuvem(d.caso&&d.caso.rows?"Caso carregado da pasta do processo"+(d.quando?" (salvo em "+new Date(d.quando).toLocaleString("pt-BR")+")":""):"Caso novo para este processo","ok");
     if(!NUVEM.ultimo&&caso.rows.length)agendarNuvem();
   }
@@ -1121,7 +1121,9 @@ window.addEventListener("message",function(ev){
 });
 window.addEventListener("beforeunload",function(e){if(EMB&&NUVEM.pend){salvarNuvem();e.preventDefault();e.returnValue="";}});
 var EMB=window.parent!==window&&/[?&]fc=1/.test(location.search),EMB_PROC=(location.search.match(/[?&]proc=([^&]*)/)||[])[1];EMB_PROC=EMB_PROC?decodeURIComponent(EMB_PROC):"";
-var CHAVE_CASO=EMB?"motor-pasep-caso-"+EMB_PROC:"motor-pasep-caso";
+var EMB_AUTOR=(location.search.match(/[?&]autor=([^&]*)/)||[])[1];EMB_AUTOR=EMB_AUTOR?decodeURIComponent(EMB_AUTOR):"";
+/* chave de cache local POR AUTOR (litisconsórcio): sem o autor, autores diferentes do mesmo processo compartilhavam o cache e um sobrescrevia o outro. Autor único (EMB_AUTOR vazio) mantém a chave antiga. */
+var CHAVE_CASO=EMB?("motor-pasep-caso-"+EMB_PROC+(EMB_AUTOR?"::"+EMB_AUTOR:"")):"motor-pasep-caso";
 function lerLocal(){try{var s=localStorage.getItem(CHAVE_CASO);return s?JSON.parse(s):null;}catch(e){return null;}}
 
 /* ---------- importação xlsx (modelo DIGITAÇÃO E VERIFICAÇÕES) ---------- */
@@ -1672,7 +1674,7 @@ function relatorio(lista){
   return lista.map(function(ap){var t=tabelaLaudo(ap),k=Object.keys(t.ocult);
     return ap.num+": "+t.linhas.length+" linhas"+(k.length?" · códigos ocultos: "+k.map(function(c){return c+" ("+t.ocult[c]+")";}).join(", "):" · nenhum código oculto");}).join("\n");
 }
-function baixar(blob,nome){var a=el("a",{href:URL.createObjectURL(blob),download:nome});document.body.append(a);a.click();a.remove();if(EMB&&!/^Caso_|Configuracao_/.test(nome))blobB64(blob,function(b){fcPost({t:"arquivo",num:EMB_PROC,nome:nome,mime:blob.type||"application/octet-stream",b64:b});});}
+function baixar(blob,nome){var a=el("a",{href:URL.createObjectURL(blob),download:nome});document.body.append(a);a.click();a.remove();if(EMB&&!/^Caso_|Configuracao_/.test(nome))blobB64(blob,function(b){fcPost({t:"arquivo",num:EMB_PROC,autor:EMB_AUTOR,nome:nome,mime:blob.type||"application/octet-stream",b64:b});});}
 function sufixoApend(){var t=(caso.analise&&caso.analise.tese)||"OFICIAL",map={"OFICIAL":"OF","TJLP":"TJLP","EXP":"EXP","TJLP+EXP":"TJLP-EXP"},nSaq=caso.rows.filter(function(r){return r.saqueDesc;}).length,saq=(caso.saquesResp==="sim"&&nSaq>0)?"cSaque":"sSaque";return "_"+(map[t]||"OF")+"_"+saq;}
 function nomeArq(lista,ext){return "Apendices_"+(caso.meta.proc||"caso").replace(/[^\w.-]+/g,"_")+sufixoApend()+(lista.length===1?"_"+lista[0].num:"")+"."+ext;}
 function concluido(tipo,lista){caso.exportado=new Date().toISOString();render();
