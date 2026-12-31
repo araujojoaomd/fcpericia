@@ -1683,6 +1683,13 @@ function inicAutor(){
   var ini=n.split(/\s+/).filter(function(t){return t&&!/^(de|da|do|das|dos|e)$/i.test(t);}).map(function(t){return t.charAt(0).toUpperCase();}).join("");
   return ini?("_"+ini):"";
 }
+/* Linha de identificação dentro do apêndice (faixa de título, repete em toda página) — só litisconsórcio. */
+function idApend(){
+  if(!caso.meta||!caso.meta.multi)return "";
+  var proc=caso.meta.proc||"",aut=caso.meta.autor||"";
+  return "Processo nº "+proc+(aut?" — "+aut:"");
+}
+function tituloApend(ap){var id=idApend();return id?(ap.titulo+"\n"+id):ap.titulo;}
 function nomeArq(lista,ext){return "Apendices_"+(caso.meta.proc||"caso").replace(/[^\w.-]+/g,"_")+inicAutor()+sufixoApend()+(lista.length===1?"_"+lista[0].num:"")+"."+ext;}
 function concluido(tipo,lista){caso.exportado=new Date().toISOString();render();
   dialogo(tipo+" gerado",relatorio(lista),[],"Fechar",function(){});}
@@ -1713,7 +1720,7 @@ function gerarPDF(lista){
       var cab=T.cab.map(function(h){return h.replace(" / ","\n");});
       var convs=T.linhas.map(function(l){return l.ci;}),innerDesc=cs[2].cellWidth-PADX;
       doc.autoTable({
-        head:[[{content:ap.titulo,colSpan:cab.length,styles:{fontSize:7.5,halign:"center"}}],cab],
+        head:[[{content:tituloApend(ap),colSpan:cab.length,styles:{fontSize:7.5,halign:"center"}}],cab],
         body:T.linhas.map(function(l){return l.cells;}),
         startY:topo,margin:{top:topo,bottom:H-base,left:esq,right:W-dir},tableWidth:dir-esq,theme:"grid",showHead:"everyPage",rowPageBreak:"avoid",
         styles:{font:"Carlito",fontStyle:"normal",fontSize:fs,cellPadding:{top:1.1,bottom:1.1,left:2.25,right:2.25},minCellHeight:6,lineColor:[191,191,191],lineWidth:0.5,textColor:[0,0,0],valign:"middle",fillColor:false,overflow:"linebreak"},
@@ -1770,7 +1777,7 @@ function tabelaXml(ap){
   var x='<w:tbl><w:tblPr><w:tblW w:w="'+L.larg+'" w:type="dxa"/><w:jc w:val="center"/><w:tblBorders><w:top '+ext+'/><w:left '+ext+'/><w:bottom '+ext+'/><w:right '+ext+'/><w:insideH '+int+'/><w:insideV '+int+'/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="2" w:type="dxa"/><w:left w:w="45" w:type="dxa"/><w:bottom w:w="2" w:type="dxa"/><w:right w:w="45" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="0000"/></w:tblPr>';
   x+='<w:tblGrid>'+T.w.map(function(w){return '<w:gridCol w:w="'+w+'"/>';}).join("")+'</w:tblGrid>';
   var trH='<w:trPr><w:cantSplit/><w:tblHeader/><w:trHeight w:val="120"/></w:trPr>',trB='<w:trPr><w:cantSplit/><w:trHeight w:val="120"/></w:trPr>';
-  x+='<w:tr>'+trH+celXml(ap.titulo,L.larg,{span:T.w.length,fill:L.azul,cor:"FFFFFF",b:true,sz:15})+'</w:tr>';
+  x+='<w:tr>'+trH+celXml(tituloApend(ap),L.larg,{span:T.w.length,fill:L.azul,cor:"FFFFFF",b:true,sz:15})+'</w:tr>';
   x+='<w:tr>'+trH+T.cab.map(function(h,k){return celXml(h,T.w[k],{fill:L.azul,cor:"FFFFFF",b:true,sz:13,quebra:true});}).join("")+'</w:tr>';
   T.linhas.forEach(function(l){x+='<w:tr>'+trB+l.cells.map(function(c,k){
     if(k===2&&l.ci)return celXmlConv(c,l.ci,T.w[k],{sz:14,jc:"center",cor:"000000"});
